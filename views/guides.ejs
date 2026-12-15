@@ -1,0 +1,26 @@
+<div class="page-head">
+  <div><h1>Guides &amp; setup</h1><p class="sub">Everything from installing on your server to going live on an Exness Cent account, step by step. Also included in the download as GUIDE.md and GUIDE.pdf.</p></div>
+  <div class="actions no-print">
+    <a class="btn ghost" href="/docs/GUIDE.pdf" target="_blank">Download PDF</a>
+    <button class="btn ghost" onclick="window.print()">Print</button>
+    <a class="btn" href="/">Getting started checklist</a>
+  </div>
+</div>
+<div class="guide-wrap">
+  <nav class="guide-toc" id="toc">
+    <% toc.forEach(function (t) { %><a href="#<%= t.id %>" class="l<%= t.depth %>"><%= t.text %></a><% }) %>
+  </nav>
+  <article class="doc" id="doc"><%- guideHtml %></article>
+</div>
+<script>
+(function () {
+  const links = [...document.querySelectorAll('#toc a')];
+  const heads = links.map((a) => document.getElementById(a.getAttribute('href').slice(1))).filter(Boolean);
+  const onScroll = () => {
+    let cur = heads[0];
+    heads.forEach((h) => { if (h.getBoundingClientRect().top < 120) cur = h; });
+    links.forEach((a) => a.classList.toggle('on', cur && a.getAttribute('href') === '#' + cur.id));
+  };
+  document.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+})();
+</script>

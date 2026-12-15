@@ -1,0 +1,239 @@
+<h1>Live signals and trade manager</h1>
+<p class="sub">The coach checks the strategy rules every time an entry candle closes (H1 in normal mode, M15 in aggressive mode), and watches your open trades on every price tick. It tells you when to get ready, when to enter, when to move your stop and when to exit. You place the trades yourself on your broker.</p>
+<div class="banner" style="border-radius:10px;margin-bottom:14px;border:1px solid #3d3220">
+  <b>Read this first:</b> no signal is ever certain. In past-data tests this strategy still loses many trades, and losses often come in a row. These alerts follow fixed rules. They are not a promise of profit. Start on a <b>demo account</b>. When you trade real money, put the stop loss and take profit on your broker straight away, because your internet or this app can fail. Normal mode risks 1% a trade. Aggressive mode (3–5%) grows <i>and shrinks</i> the account much faster.
+</div>
+<div class="grid">
+  <section>
+    <div class="card sig-card" id="sigCard">
+      <div class="sig-status" id="sigStatus">…</div>
+      <div class="sig-head" id="sigHead">Connecting…</div>
+      <p class="sig-detail" id="sigDetail"></p>
+      <div id="sigPlan"></div>
+      <div class="muted" style="font-size:12px" id="sigMeta"></div>
+      <div style="font-size:13px;margin-top:6px">Strategy: <b id="sigStrat">—</b> · <a href="/lab">change in the Strategy Lab</a></div>
+    </div>
+    <div class="card" id="whyCard">
+      <h3>Why no trade today?</h3>
+      <p class="muted" style="font-size:13px;margin-top:0">Replays every entry candle that closed today (Zambia time) with your active strategy and shows which rule stopped it, whether the price feed was working, and what the robot saw.</p>
+      <button class="btn ghost sm" id="whyBtn">Check today</button>
+      <div id="whyOut" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h3>Your open trades (live)</h3>
+      <div id="trades"><p class="muted">No open trades. When you take a signal, press “I took this trade” and the coach starts watching it.</p></div>
+    </div>
+    <div class="card">
+      <h3>Alert history</h3>
+      <table class="trades"><tbody id="log"></tbody></table>
+    </div>
+  </section>
+  <aside>
+    <div class="card" id="acctCard">
+      <h3>Your account and risk mode</h3>
+      <div class="acct-row">
+        <label class="f">Balance (US$)<input id="accBal" type="number" step="0.01" min="1"></label>
+        <label class="f">Account<select id="accType"><option value="standard">Standard (XAUUSD)</option><option value="cent">Exness Cent (XAUUSDc)</option></select></label>
+        <button class="btn ghost sm" id="accSave">Save</button>
+      </div>
+      <p class="muted" style="font-size:12px;margin:6px 0" id="accCentNote"></p>
+      <div style="margin:10px 0 6px">Mode:
+        <span class="seg" id="modeSeg"><button data-mode="normal">Normal 1%</button><button data-mode="aggressive">Aggressive</button></span>
+      </div>
+      <div id="accNow" style="font-size:13px"></div>
+      <div id="aggrBox" style="display:none">
+        <div style="margin-top:8px">Aggressive risk per trade:
+          <span class="seg" id="riskSeg"><button data-r="3">3%</button><button data-r="4">4%</button><button data-r="5">5%</button></span>
+        </div>
+        <div class="risk-warn" id="riskWarn"></div>
+        <label class="chip" style="margin-top:8px"><input type="checkbox" id="understand"> I understand the losing-streak risk</label>
+        <div style="margin-top:8px"><button class="btn" id="aggrOn">Switch on aggressive mode</button></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin-bottom:0">Normal: H1 entries, 1% risk, max 2 trades a day. Aggressive: M15 entries inside the same H1 zones (D1 + H4 trend still required), your choice of 3–5% risk, max 3 trades a day. Both: stop for the day after 2 losses.</p>
+      <p style="font-size:12px;margin-bottom:0"><a href="/lab#compare">See normal vs aggressive on past data →</a></p>
+    </div>
+    <div class="card">
+      <h3>Alerts</h3>
+      <p class="muted" style="font-size:13px;margin-top:0">Keep this tab open. Alerts sound and speak on any page of the site.</p>
+      <button class="btn" id="enableAlerts">🔔 Turn on alerts</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <label class="chip"><input type="checkbox" id="voiceAlerts" checked>Voice</label>
+        <button class="btn ghost sm" id="testAlert">Test alert</button>
+        <button class="btn ghost sm" id="simSignal" style="display:none">Simulate a signal (demo data)</button>
+      </div>
+      <p class="muted" style="font-size:12px" id="tgInfo"></p>
+    </div>
+    <div class="card">
+      <h3>Rules right now</h3>
+      <ul class="checks" id="sigChecks"></ul>
+    </div>
+    <div class="card">
+      <h3>Zones to watch</h3>
+      <div id="zones" class="muted">—</div>
+    </div>
+    <div class="card">
+      <h3>Today’s safety rules</h3>
+      <table class="kv" id="guard"></table>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt;
+  const LABEL = { DATA: 'PRICE FEED PROBLEM', IN_TRADE: 'IN A TRADE', BUY_NOW: 'BUY NOW', SELL_NOW: 'SELL NOW', GET_READY: 'GET READY', WAIT: 'WAIT', NO_TRADE: 'NO TRADE TODAY', MISSED: 'DO NOT CHASE', BLOCKED: 'BLOCKED BY YOUR RULES', CLOSED: 'MARKET CLOSED', STARTING: 'STARTING' };
+  let state = null;
+  let acct = null, pickMode = null, pickRisk = null;
+  const usc = (x) => Math.round(x * 100).toLocaleString();
+
+  function warnHtml(a, risk) {
+    if (!a.streaks || !a.streaks.length) return '';
+    const row = (r) => a.streaks.find((x) => x.risk === r);
+    const rs = [1, 2, risk].filter((v, i, xs) => xs.indexOf(v) === i);
+    const ten = row(risk).rows.find((x) => x.losses === 10), one = row(1).rows.find((x) => x.losses === 10);
+    return `<b>⚠️ Read this before you switch.</b> Losing streaks are normal, even for a good strategy. In past-data tests our strategies had 5 to 7 losses in a row. Here is what a streak does to $100:
+      <table><tr><th>Risk per trade</th>${row(1).rows.map((x) => `<th>${x.losses} losses</th>`).join('')}</tr>
+      ${rs.map((r) => `<tr class="${r === risk ? 'hl' : ''}"><td>${r}%${r === 2 ? ' (brake)' : ''}</td>${row(r).rows.map((x) => `<td>$${fmt(x.left)}</td>`).join('')}</tr>`).join('')}</table>
+      At <b>${risk}%</b>, 10 losses in a row leaves <b>$${fmt(ten.left)}</b>, and you would then need <b>+${fmt((100 / ten.left - 1) * 100, 0)}%</b> just to get back to $100. At 1% it leaves $${fmt(one.left)}.
+      Wins also grow faster, but nothing makes the wins more likely. The brakes (stop after 2 losses a day, 2% risk when the account is 20% below its best level) slow a bad run down; they do not stop it.
+      Try aggressive mode on a <b>demo</b> account for at least 2 weeks first.`;
+  }
+  function renderAcct(a) {
+    acct = a;
+    if (document.activeElement !== $('accBal')) $('accBal').value = a.balance;
+    $('accType').value = a.type;
+    $('accCentNote').textContent = a.type === 'cent' ? `Cent account: MT5 shows your balance in US cents (USC). $${fmt(a.balance)} = ${usc(a.balance)} USC. Enter dollars here (USC ÷ 100). Lot sizes below are cent lots for XAUUSDc. Check "Contract size" in MT5 (symbol > Specification): this app assumes 1 oz per cent lot.` : 'Standard account: 1.00 lot = 100 oz, so 0.01 lot moves $1 for every $1 that gold moves.';
+    const mode = pickMode || a.mode, risk = pickRisk || a.aggrRisk;
+    $('modeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    $('riskSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.dataset.r) === risk));
+    $('accNow').innerHTML = `${a.aggressive ? '<span class="mode-on">AGGRESSIVE MODE ON</span> · ' : 'Normal mode · '}risk now <b>${a.riskPct}%</b> = <b>$${fmt(a.riskAmount)}</b>${a.type === 'cent' ? ` (${usc(a.riskAmount)} USC)` : ''} per trade · entries on <b>${a.entryTf}</b> · max ${a.maxTrades} trades a day<br>
+      <span class="muted">Peak balance $${fmt(a.peak)} · ${a.drawdownPct ? `${fmt(a.drawdownPct, 1)}% below peak` : 'at peak'} · <a href="#" id="resetPeak">reset peak</a></span>
+      ${a.brakeNote ? `<div class="${a.brake ? 'brake-on' : 'muted'}" style="${a.brake ? '' : 'font-size:12px;margin-top:4px'}">${a.brakeNote}</div>` : ''}`;
+    const showAggr = mode === 'aggressive';
+    $('aggrBox').style.display = showAggr ? '' : 'none';
+    if (showAggr) {
+      $('riskWarn').innerHTML = warnHtml(a, risk);
+      $('understand').checked = $('understand').checked || a.understood;
+      $('aggrOn').textContent = a.aggressive ? (risk === a.aggrRisk ? `✓ Aggressive mode is on at ${a.aggrRisk}%` : `Change to ${risk}%`) : `Switch on aggressive mode at ${risk}%`;
+      $('aggrOn').disabled = a.aggressive && risk === a.aggrRisk;
+    }
+  }
+  async function saveAcct(body, msg) {
+    try { pickMode = pickRisk = null; renderAcct(await Coach.api('/api/account', { method: 'POST', body })); if (msg) Coach.toast(msg); refresh(); }
+    catch (e) { Coach.toast(e.message); }
+  }
+  $('accSave').onclick = () => saveAcct({ balance: $('accBal').value, type: $('accType').value }, 'Account saved. Lot sizes now use this balance.');
+  $('accType').onchange = () => saveAcct({ type: $('accType').value });
+  $('modeSeg').addEventListener('click', (e) => {
+    const m = e.target.dataset.mode; if (!m) return;
+    if (m === 'normal') return saveAcct({ mode: 'normal' }, 'Normal mode: 1% risk, H1 entries, max 2 trades a day.');
+    pickMode = 'aggressive'; renderAcct(acct);
+  });
+  $('riskSeg').addEventListener('click', (e) => { const r = Number(e.target.dataset.r); if (!r) return; pickMode = 'aggressive'; pickRisk = r; renderAcct(acct); });
+  $('aggrOn').onclick = () => {
+    if (!$('understand').checked) return Coach.toast('Tick “I understand the losing-streak risk” first.');
+    const r = pickRisk || acct.aggrRisk;
+    saveAcct({ mode: 'aggressive', aggrRisk: r, understood: true }, `Aggressive mode on: ${r}% risk, M15 entries, max 3 trades a day. Brakes are on. Demo first!`);
+  };
+  $('acctCard').addEventListener('click', (e) => { if (e.target.id === 'resetPeak') { e.preventDefault(); saveAcct({ balance: $('accBal').value, resetPeak: true }, 'Peak reset to your current balance.'); } });
+
+  function render(s) {
+    state = s;
+    $('sigStatus').textContent = LABEL[s.status] || s.status;
+    $('sigCard').className = 'card sig-card ' + s.status.toLowerCase();
+    $('sigHead').textContent = s.headline;
+    $('sigDetail').textContent = s.detail;
+    const sig = s.signal;
+    if (sig && (s.status === 'BUY_NOW' || s.status === 'SELL_NOW')) {
+      const z = s.sizing || { lots: 0.01, minLotFits: true, unit: 'lots', note: '', riskAmount: 0, account: 'standard' };
+      const a = s.account || { balance: 100, riskPct: 1 };
+      const lots = z.lots;
+      $('sigPlan').innerHTML = `
+        <div class="stats" style="margin:10px 0">
+          <div class="stat"><b>${fmt(s.price)}</b><span>Enter at market (now)</span></div>
+          <div class="stat"><b class="loss">${fmt(sig.stop)}</b><span>Stop loss</span></div>
+          <div class="stat"><b class="win">${fmt(sig.target)}</b><span>Take profit (1:${sig.rr})</span></div>
+          <div class="stat"><b>${lots >= 0.01 ? lots.toFixed(2) : '0.01*'}</b><span>${z.account === 'cent' ? 'Cent lots (XAUUSDc)' : 'Lots'} for $${fmt(a.balance)} at ${a.riskPct}%${a.brake ? ' (brake)' : ''}</span></div>
+        </div>
+        <p style="font-size:13px;margin:0 0 6px">${sig.tf === 'M15' ? '⚡ M15 entry (aggressive mode). ' : ''}${lots >= 0.01 ? z.note + '.' : ''}</p>
+        ${lots < 0.01 ? `<p class="loss" style="font-size:13px">* ${z.note}</p>` : ''}
+        <p style="font-size:13px">Why: ${sig.confluences.join(' · ')} · ${sig.pattern}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="takeDemo">I took this trade (demo)</button>
+          <button class="btn ghost" id="takeReal">I took this trade (real money)</button>
+        </div>`;
+      const take = (isPaper) => async () => {
+        const entry = s.price;
+        try {
+          await Coach.api('/api/signals/take', { method: 'POST', body: { signalId: sig.id, entry, lots: Math.max(lots, 0.01), isPaper } });
+          Coach.toast('Saved. The coach is now watching this trade and will tell you when to move the stop or exit.');
+          refresh();
+        } catch (e) { Coach.toast(e.message); }
+      };
+      $('takeDemo').onclick = take(true); $('takeReal').onclick = take(false);
+    } else $('sigPlan').innerHTML = '';
+    $('sigStrat').textContent = s.strategy ? s.strategy.name : '—';
+    $('simSignal').style.display = s.demo ? '' : 'none';
+    if (s.account && acct && acct.streaks) renderAcct({ ...s.account, streaks: acct.streaks });
+    $('sigMeta').textContent = `Entries: ${s.entryTf || 'H1'} · Price ${fmt(s.price)} · H1 ATR $${fmt(s.atr)} · ${s.source || ''}${s.demo ? ' (DEMO DATA: not real prices)' : ''}`;
+    $('sigChecks').innerHTML = (s.checks || []).map((k) => `<li class="${k.pass ? 'pass' : 'fail'}"><span class="ic">${k.pass ? '✓' : '✗'}</span><div>${k.label}<small>${k.detail}</small></div></li>`).join('') || '<li class="muted">Waiting for the next candle…</li>';
+    $('zones').innerHTML = (s.zones || []).length ? s.zones.map((z) => `<div class="zone"><b>${fmt(z.low)} – ${fmt(z.high)}</b> <span class="muted">$${fmt(z.distance)} away</span><br><small>${z.reasons.join(', ')}</small></div>`).join('') : 'No zone with 2+ reasons near price.';
+    const g = s.guard || {};
+    $('guard').innerHTML = `<tr><td>Trades today</td><td>${g.tradesToday ?? 0} / ${g.maxTrades ?? 2}</td></tr><tr><td>Losses today</td><td>${g.lossesToday ?? 0} / 2</td></tr><tr><td>Open trades</td><td>${g.open ?? 0} / 1</td></tr><tr><td>New signals</td><td>${g.blocked ? '<span class="loss">blocked</span>' : '<span class="win">allowed</span>'}</td></tr>`;
+    $('tgInfo').innerHTML = s.telegram ? '✓ Telegram alerts to your phone are on.' : 'Want alerts on your phone? Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to .env (steps in Guides, section 7).';
+    $('trades').innerHTML = (s.trades || []).length ? s.trades.map((t) => `
+      <div class="live-trade ${t.r >= 0 ? 'up' : 'down'}">
+        <div class="lt-top"><b class="${t.direction === 'BUY' ? 'win' : 'loss'}">${t.direction} ${t.lots}</b> @ ${fmt(t.entry)} · SL ${fmt(t.stop)}${t.atBE ? ' (break-even)' : ''} · TP ${fmt(t.target)}
+          <span class="lt-r">${t.r >= 0 ? '+' : ''}${t.r}R · ${t.pnl >= 0 ? '+' : '−'}$${fmt(Math.abs(t.pnl))}</span></div>
+        <div class="lt-advice">👉 ${t.advice}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          ${t.atBE ? '' : `<button class="btn ghost sm" data-be="${t.id}">Stop moved to break-even</button>`}
+          <input type="number" step="0.01" placeholder="exit price" style="width:110px" data-exitval="${t.id}" value="${s.price}">
+          <button class="btn ghost sm" data-close="${t.id}">I closed it</button>
+        </div>
+      </div>`).join('') : '<p class="muted">No open trades. When you take a signal, press “I took this trade” and the coach starts watching it.</p>';
+    $('log').innerHTML = (s.log || []).map((l) => `<tr><td class="muted" style="white-space:nowrap">${Coach.catTime(l.at)}</td><td><b>${l.title}</b><br><small class="muted">${l.text}</small></td></tr>`).join('') || '<tr><td class="muted">No alerts yet.</td></tr>';
+  }
+  $('trades').addEventListener('click', async (e) => {
+    const be = e.target.dataset.be, cl = e.target.dataset.close;
+    if (be) { await Coach.api(`/api/trades/${be}/breakeven`, { method: 'POST' }); Coach.toast('Stop recorded at break-even.'); refresh(); }
+    if (cl) { const v = document.querySelector(`[data-exitval="${cl}"]`).value; await Coach.api(`/api/trades/${cl}/close`, { method: 'POST', body: { exit: v } }); Coach.toast('Trade closed and saved to your journal.'); refresh(); }
+  });
+  async function refresh() { render(await Coach.api('/api/signals/state')); }
+  Coach.socket.on('signals:state', (s) => { if (!document.activeElement || !document.activeElement.dataset.exitval) render(s); });
+  $('enableAlerts').addEventListener('click', async () => {
+    Coach.beep('signal');
+    if ('Notification' in window) await Notification.requestPermission();
+    $('enableAlerts').textContent = '✓ Alerts on';
+    Coach.toast('Alerts are on: sound, voice' + ('Notification' in window && Notification.permission === 'granted' ? ' and pop-ups.' : '. (Pop-ups were not allowed by the browser.)'));
+  });
+  $('voiceAlerts').checked = localStorage.getItem('voiceAlerts') !== 'off';
+  $('voiceAlerts').addEventListener('change', (e) => localStorage.setItem('voiceAlerts', e.target.checked ? 'on' : 'off'));
+  $('testAlert').addEventListener('click', () => { Coach.beep('signal'); Coach.speakAlert('This is a test alert from your gold coach.'); Coach.toast('<b>Test alert</b><br>Sound and voice are working.'); Coach.api('/api/telegram/test', { method: 'POST' }).then(() => Coach.toast('<b>Test alert</b><br>Sound and voice work, and a Telegram message was sent.')).catch((e) => { if (!/not set up/.test(e.message)) Coach.toast('<b>Telegram</b><br>' + e.message); }); });
+  $('simSignal').addEventListener('click', async () => { try { await Coach.api('/api/signals/simulate', { method: 'POST' }); refresh(); } catch (e) { Coach.toast(e.message); } });
+  const tr = (d) => d === 'up' ? '<span class="win">up</span>' : d === 'down' ? '<span class="loss">down</span>' : `<span class="muted">${d || 'no trend'}</span>`;
+  $('whyBtn').onclick = async () => {
+    $('whyOut').innerHTML = '<p class="muted">Checking today\'s candles…</p>';
+    try {
+      const r = await Coach.api('/api/signals/today');
+      const rb = r.robot || {};
+      const mins = rb.lastContact ? Math.round((Date.now() / 1000 - rb.lastContact) / 60) : null;
+      const cr = r.feed && r.feed.credits;
+      $('whyOut').innerHTML = `
+        <p style="font-size:15px"><b>${r.verdict}</b></p>
+        ${r.guardNote ? `<p class="loss" style="font-size:13px">${r.guardNote}</p>` : ''}
+        <table class="kv" style="font-size:13px">
+          <tr><td>Strategy</td><td>${r.strategy.name}</td></tr>
+          <tr><td>Price feed</td><td class="${r.data.demo || r.data.stale ? 'loss' : ''}">${r.data.detail}</td></tr>
+          ${cr ? `<tr><td>Twelve Data credits today</td><td class="${cr.used >= 760 ? 'loss' : ''}">${cr.used} of ${cr.limit} used since this server started today (UTC day)${cr.lastError ? ` · last error: ${cr.lastError}` : ''}</td></tr>` : ''}
+          <tr><td>Robot (MT5)</td><td class="${rb.online ? '' : 'loss'}">${rb.online ? 'connected' : 'NOT connected'}${mins !== null ? ` · last contact ${mins} min ago` : ''} · auto-trading ${rb.enabled ? 'ON' : '<span class="loss">OFF</span>'}${rb.algo === false ? ' · <span class="loss">Algo Trading button is off in MT5</span>' : ''}</td></tr>
+          <tr><td>${r.tf} candles checked</td><td>${r.candles} · trends agreed on ${r.agreeCandles}</td></tr>
+        </table>
+        ${r.blockers.length ? `<h4 style="margin:12px 0 4px">What stopped the trades (number of ${r.tf} candles)</h4><ul style="font-size:13px;margin:0;padding-left:18px">${r.blockers.map((b) => `<li><b>${b.count}</b> × ${b.plain}</li>`).join('')}</ul><p class="muted" style="font-size:12px">A candle can fail several rules, so the numbers add up to more than the candles.</p>` : ''}
+        ${r.timeline.length ? `<h4 style="margin:12px 0 4px">${r.htf} and ${r.tf} trend through the day</h4><table class="trades" style="font-size:13px"><tbody>${r.timeline.map((t) => `<tr><td class="muted" style="white-space:nowrap">${t.from}–${t.to}</td><td>${r.htf} ${tr(t.htf)} · ${r.tf} ${tr(t.tf)}</td><td>${t.agree ? '✓ agree' : '<span class="muted">✗ disagree</span>'}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${(rb.events || []).length ? `<h4 style="margin:12px 0 4px">Robot events today</h4><ul style="font-size:12px;margin:0;padding-left:18px">${rb.events.map((e) => `<li>${Coach.catTime(e.at)} ${e.text}</li>`).join('')}</ul>` : ''}
+        <p class="muted" style="font-size:12px">${r.note}</p>`;
+    } catch (e) { $('whyOut').innerHTML = `<p class="loss">${e.message}</p>`; }
+  };
+  Coach.api('/api/account').then(renderAcct).then(refresh);
+})();
+</script>

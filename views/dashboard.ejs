@@ -1,0 +1,171 @@
+<h1>Live gold coach</h1>
+<p class="sub">The coach reads D1 → H4 → H1 the same way every time and checks the Gold Trend Pullback rules on the latest data. Use it to practise spotting setups, then confirm them on your own broker chart.</p>
+<%- include('partials/narrator', { intro: 'Press “Teach me” and I will talk you through today’s gold chart: daily trend, four-hour trend, then every rule of the checklist, pointing at the chart as I go.' }) %>
+<div class="grid">
+  <section>
+    <div class="card">
+      <div class="toolbar">
+        <div class="seg" id="tfSeg">
+          <button data-tf="15min">M15</button><button data-tf="1h" class="on">H1</button><button data-tf="4h">H4</button><button data-tf="1day">D1</button>
+        </div>
+        <label class="chip"><input type="checkbox" data-ov="sr" checked>Support / resistance</label>
+        <label class="chip"><input type="checkbox" data-ov="structure" checked>Structure HH/HL</label>
+        <label class="chip"><input type="checkbox" data-ov="ema" checked>EMA 50 / 200</label>
+        <label class="chip"><input type="checkbox" data-ov="pivots">Daily pivots</label>
+        <label class="chip"><input type="checkbox" data-ov="fib">Fibonacci</label>
+        <label class="chip"><input type="checkbox" data-ov="plan">Trade plan</label>
+        <label class="chip" title="Your coach's NCI course: M = Maru, SM = special Maru, P = Pinbar, D = Doji, P1/P2/P3 = valid patterns, KL = key level"><input type="checkbox" data-ov="nci">NCI candles &amp; structure</label>
+        <label class="chip" title="BraveFx course: auto trend lines and channels, nearest support/resistance zones (3+ touches). Candles: HAM hammer, IHAM inverted hammer, ENG engulfing, TWZ tweezer, 3IN three inside, 3WS three white soldiers, STAR shooting star, HANG hanging man, 3BC three black crows. Patterns (blue arrows): FLAG, PENN pennant, TRI triangle, WEDGE, RECT rectangle"><input type="checkbox" data-ov="bfx">BraveFx lines &amp; patterns</label>
+      </div>
+      <div class="toolbar draw-bar" id="drawBar">
+        <div class="seg">
+          <button data-tool="cursor" title="Select and move (V)">↖ Select</button>
+          <button data-tool="trend" title="Trend line: click start, click end (T)">╱ Trend line</button>
+          <button data-tool="hline" title="Horizontal level: one click (H)">― Level</button>
+          <button data-tool="rect" title="Zone box: click two corners (R)">▭ Zone</button>
+          <button data-tool="fib" title="Fibonacci: click swing start, then swing end (F)">Fib</button>
+          <button data-tool="text" title="Text note (N)">T Note</button>
+        </div>
+        <input type="color" data-act="color" value="#e2b54a" title="Colour (changes the selected drawing too)">
+        <label class="chip" title="Snap points to candle open/high/low/close"><input type="checkbox" data-act="magnet" checked>Magnet</label>
+        <label class="chip"><input type="checkbox" data-act="show" checked>Show drawings</label>
+        <button class="btn ghost sm" data-act="undo" title="Ctrl+Z">↶ Undo</button>
+        <button class="btn ghost sm" data-act="delete" title="Delete key">🗑 Delete</button>
+        <button class="btn ghost sm" data-act="clear">Clear all</button>
+      </div>
+      <div id="chart"></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Drawing: pick a tool, click on the chart (two clicks for lines, zones and Fibonacci). Click a drawing to select it, drag it or its round handles to move, Delete to remove. Drawings are saved and show on every timeframe.</p>
+      <div class="legend">
+        <span><i style="background:#e2b54a"></i>EMA 50</span><span><i style="background:#5b9cff"></i>EMA 200</span>
+        <span><i style="background:#26a69a"></i>Support</span><span><i style="background:#ef5350"></i>Resistance</span>
+        <span><i style="background:#b48cff"></i>Pivots</span><span id="srcInfo" class="muted"></span>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <div class="card" style="margin:0">
+        <h3>Key levels on this chart</h3>
+        <table class="kv" id="levelsTbl"></table>
+      </div>
+      <div class="card" style="margin:0">
+        <h3>Daily pivots (from yesterday)</h3>
+        <table class="kv" id="pivTbl"></table>
+      </div>
+      <div class="card" style="margin:0">
+        <h3>Fibonacci (latest leg)</h3>
+        <table class="kv" id="fibTbl"></table>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="card" id="briefCard">
+      <h3>Today's briefing</h3>
+      <div id="briefBox" class="muted" style="font-size:14px">Loading…</div>
+    </div>
+    <div class="card">
+      <h3 id="checkTitle">Strategy check · H1 entry</h3>
+      <div class="verdict no" id="verdict">Loading…</div>
+      <ul class="checks" id="checks"></ul>
+    </div>
+    <div class="card">
+      <h3>Higher-timeframe trend</h3>
+      <table class="kv" id="trendTbl"></table>
+    </div>
+    <div class="card">
+      <h3>Trade plan (worked example)</h3>
+      <div class="row" style="margin-bottom:8px">
+        <label class="f">Balance ($)<input type="number" id="bal" value="100" min="1"></label>
+        <label class="f">Risk %<input type="number" id="risk" value="1" step="0.5" min="0.1" max="5"></label>
+      </div>
+      <div id="plan"></div>
+      <button class="btn ghost" id="logPlan" style="margin-top:8px">Log as paper trade</button>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const fmt = Coach.fmt;
+  const tag = (dir) => `<span class="tag ${dir === 'up' ? 'up' : dir === 'down' ? 'down' : 'side'}">${dir}</span>`;
+  let tf = '1h';
+  const cc = CoachChart($('chart'), { interval: tf, overlays: ['sr', 'structure', 'ema'], onData: render });
+  const draw = ChartDrawings(cc, $('chart'), $('drawBar'));
+  const T = LessonScripts.teacher(cc, draw);
+  document.addEventListener('coach:tf', (e) => {
+    tf = e.detail;
+    document.querySelectorAll('#tfSeg button').forEach((b) => b.classList.toggle('on', b.dataset.tf === tf));
+  });
+  Narrator(document.getElementById('narrator'), async () => {
+    await T.tf('1h');
+    return LessonScripts.scripts.dashboard(T);
+  });
+  const q = () => ({ balance: $('bal').value, risk: $('risk').value });
+
+  function render(d) {
+    const c = d.coach;
+    $('srcInfo').textContent = `Source: ${d.source}${d.stale ? ' (cached)' : ''} · last candle ${Coach.catTime(d.candles.at(-1).time)} CAT`;
+    const v = $('verdict');
+    const ck = d.strategyCheck || c;
+    $('checkTitle').textContent = d.strategyCheck ? d.strategyCheck.title : 'Strategy check · H1 entry';
+    v.textContent = `${ck.verdict} (${ck.passed}/${ck.total})`;
+    v.className = 'verdict ' + (ck.passed === ck.total ? 'ok' : ck.passed >= ck.total - 2 ? 'almost' : 'no');
+    $('checks').innerHTML = ck.checks.map((k) => `<li class="${k.pass ? 'pass' : 'fail'}"><span class="ic">${k.pass ? '✓' : '✗'}</span><div>${k.label}<small>${k.detail}</small></div></li>`).join('');
+    $('trendTbl').innerHTML = `
+      <tr><td>D1 trend</td><td>${tag(c.trends.daily.direction)}</td></tr>
+      <tr><td>D1 structure</td><td>${c.trends.daily.structure}</td></tr>
+      <tr><td>H4 trend</td><td>${tag(c.trends.h4.direction)}</td></tr>
+      <tr><td>H4 structure</td><td>${c.trends.h4.structure}</td></tr>
+      <tr><td>H1 structure</td><td>${c.structure.bias}${c.structure.bos ? ` · BOS ${c.structure.bos.dir} @ ${fmt(c.structure.bos.level)}` : ''}</td></tr>
+      <tr><td>Bias today</td><td>${c.bias ? `<b>${c.bias === 'up' ? 'BUYS ONLY' : 'SELLS ONLY'}</b>` : '<b>No bias: stand aside</b>'}</td></tr>
+      <tr><td>H1 ATR(14)</td><td>$${fmt(c.atr)}</td></tr>
+      <tr><td>Session</td><td>${c.session.name}</td></tr>`;
+    const p = c.plan;
+    $('plan').innerHTML = `
+      <table class="kv">
+        <tr><td>Direction</td><td><b class="${p.direction === 'BUY' ? 'win' : 'loss'}">${p.direction}</b></td></tr>
+        <tr><td>Entry (now)</td><td>${fmt(p.entry)}</td></tr>
+        <tr><td>Stop</td><td>${fmt(p.stop)}</td></tr>
+        <tr><td>Target</td><td>${fmt(p.target)}</td></tr>
+        <tr><td>Reward:risk</td><td>1:${p.rr}</td></tr>
+        <tr><td>Lot size</td><td><b>${p.lots.toFixed(2)}</b></td></tr>
+      </table>
+      <div class="formula">Stop distance = max(1.5 × ATR, zone + 0.3 × ATR)
+= max(1.5 × ${fmt(c.atr)}, …) = $${fmt(p.stopDist)}
+Risk $ = ${p.balance} × ${p.riskPct}% = $${fmt(p.riskAmount)}
+Lots = ${fmt(p.riskAmount)} ÷ (${fmt(p.stopDist)} × 100) = ${p.lotsExact} → ${p.lots.toFixed(2)}
+RR = |${fmt(p.target)} − ${fmt(p.entry)}| ÷ ${fmt(p.stopDist)} = ${p.rr}</div>
+      ${p.minLotFits ? '' : `<p class="muted" style="font-size:13px">⚠ ${p.note}</p>`}`;
+    $('levelsTbl').innerHTML = d.overlays.sr.map((l) => `<tr><td><span class="${l.kind === 'support' ? 'win' : 'loss'}">${l.kind}</span> · ${l.touches} touch${l.touches > 1 ? 'es' : ''}</td><td>${fmt(l.price)}</td></tr>`).join('');
+    $('pivTbl').innerHTML = c.pivots ? ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].map((k) => `<tr><td>${k}</td><td>${fmt(c.pivots[k])}</td></tr>`).join('') + `<tr><td colspan="2" class="muted" style="font-size:12px">P = (H + L + C) / 3 = (${fmt(c.pivots.H)} + ${fmt(c.pivots.L)} + ${fmt(c.pivots.C)}) / 3</td></tr>` : '';
+    const f = d.overlays.fib;
+    $('fibTbl').innerHTML = f ? `<tr><td colspan="2" class="muted">Leg ${f.direction}: ${f.direction === 'up' ? `${fmt(f.low)} → ${fmt(f.high)}` : `${fmt(f.high)} → ${fmt(f.low)}`} (range $${fmt(f.range)})</td></tr>` + f.levels.map((l) => `<tr><td>${(l.ratio * 100).toFixed(1)}%${[0.382, 0.5, 0.618].includes(l.ratio) ? ' ★' : ''}</td><td>${fmt(l.price)}</td></tr>`).join('') : '<tr><td>Not enough swings yet</td></tr>';
+  }
+
+  const load = () => cc.load(tf, q()).catch((e) => Coach.toast('Could not load data: ' + e.message));
+  $('tfSeg').addEventListener('click', (e) => {
+    if (!e.target.dataset.tf) return;
+    tf = e.target.dataset.tf;
+    document.querySelectorAll('#tfSeg button').forEach((b) => b.classList.toggle('on', b === e.target));
+    load();
+  });
+  document.querySelectorAll('[data-ov]').forEach((cb) => cb.addEventListener('change', () => { cc.setOverlay(cb.dataset.ov, cb.checked); if (cb.dataset.ov === 'nci' && cb.checked) cc.focus(150); }));
+  ['bal', 'risk'].forEach((id) => $(id).addEventListener('change', () => { localStorage.setItem(id, $(id).value); load(); }));
+  ['bal', 'risk'].forEach((id) => { if (localStorage.getItem(id)) $(id).value = localStorage.getItem(id); });
+  $('logPlan').addEventListener('click', async () => {
+    const c = cc.data.coach;
+    const p = c.plan;
+    await Coach.api('/api/journal', { method: 'POST', body: {
+      direction: p.direction, entry: p.entry, stop: p.stop, target: p.target, lots: Math.max(p.lots, 0.01), timeframe: '1h', isPaper: true,
+      rulesFollowed: c.checks.filter((k) => k.pass).map((k) => k.id), notes: `Logged from coach: ${c.verdict}`,
+    } });
+    Coach.toast('Paper trade saved to your <a href="/journal">journal</a>.');
+  });
+  load();
+  setInterval(load, 60000); // re-run the analysis every minute via AJAX
+})();
+  Coach.api('/api/briefings/latest').then((b) => {
+    const el = document.getElementById('briefBox');
+    if (!b) { el.innerHTML = 'No briefing yet. <a href="/briefings">Open briefings →</a>'; return; }
+    const d = b.data;
+    el.innerHTML = `<p style="margin:0 0 6px;font-size:16px;color:var(--text)"><b>${d.headline}</b></p><p style="margin:0 0 6px">${b.day} ${Coach.catTime(b.at).slice(-5)} CAT · ${d.setupText}</p>${d.trigger ? `<p style="margin:0 0 6px">Zone ${Coach.fmt(d.trigger.zoneLow)}–${Coach.fmt(d.trigger.zoneHigh)}${d.invalidation ? ` · wrong if H4 closes ${d.dir === 'up' ? 'below' : 'above'} ${Coach.fmt(d.invalidation)}` : ''}</p>` : ''}<a href="/briefings">Full briefing, chart and grades →</a>`;
+  }).catch(() => {});
+</script>

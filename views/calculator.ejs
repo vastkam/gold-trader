@@ -1,0 +1,75 @@
+<h1>Risk and position-size calculator</h1>
+<p class="sub">Every number shows the formula behind it. Fill in your own account, or press "Use live price" to load the current price and H1 ATR stop.</p>
+<div class="grid">
+  <section>
+    <div class="card">
+      <div class="row">
+        <label class="f">Account balance ($)<input type="number" id="c_bal" value="100"></label>
+        <label class="f">Risk per trade (%)<input type="number" id="c_risk" value="1" step="0.25"></label>
+        <label class="f">Direction<select id="c_dir"><option>BUY</option><option>SELL</option></select></label>
+        <label class="f">Contract (oz per 1.00 lot)<input type="number" id="c_cs" value="100"></label>
+      </div>
+      <div class="row">
+        <label class="f">Entry<input type="number" id="c_entry" value="4300" step="0.01"></label>
+        <label class="f">Stop loss<input type="number" id="c_stop" value="4285" step="0.01"></label>
+        <label class="f">Take profit<input type="number" id="c_tp" value="4330" step="0.01"></label>
+        <label class="f">H1 ATR(14) ($)<input type="number" id="c_atr" value="10" step="0.01"></label>
+      </div>
+      <button class="btn ghost" id="c_live">Use live price and ATR stop</button>
+    </div>
+    <div class="card"><h3>Your result</h3><div id="c_out"></div></div>
+  </section>
+  <aside>
+    <div class="card"><h3>Losing streaks at this risk</h3><p class="muted" style="font-size:13px">Even good strategies lose 5 to 8 trades in a row sometimes. This is what that does to your account.</p><table class="kv" id="c_streak"></table></div>
+    <div class="card"><h3>Win rate you need to break even</h3><table class="kv" id="c_be"></table><div class="formula">Break-even win rate = 1 ÷ (1 + RR)</div></div>
+    <div class="card"><h3>Realistic growth</h3><p class="muted" style="font-size:13px">If you average +2R per week at your risk %, compounded (before costs). Not a promise: many weeks will be negative.</p><table class="kv" id="c_grow"></table></div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt;
+  function calc() {
+    const bal = +$('c_bal').value, risk = +$('c_risk').value, cs = +$('c_cs').value;
+    const e = +$('c_entry').value, s = +$('c_stop').value, tp = +$('c_tp').value, atr = +$('c_atr').value, dir = $('c_dir').value;
+    const sd = Math.abs(e - s), td = Math.abs(tp - e);
+    const riskUsd = bal * risk / 100;
+    const lotsExact = sd ? riskUsd / (sd * cs) : 0;
+    const lots = Math.floor(lotsExact * 100) / 100;
+    const minRisk = sd * cs * 0.01;
+    const rr = sd ? td / sd : 0;
+    const wrongSide = dir === 'BUY' ? (s >= e || tp <= e) : (s <= e || tp >= e);
+    const atrOk = sd >= 1.5 * atr;
+    $('c_out').innerHTML = `
+      ${wrongSide ? `<p class="loss">⚠ For a ${dir}, the stop must be ${dir === 'BUY' ? 'below' : 'above'} entry and the target ${dir === 'BUY' ? 'above' : 'below'} it.</p>` : ''}
+      <div class="stats">
+        <div class="stat"><b>$${fmt(riskUsd)}</b><span>Money at risk</span></div>
+        <div class="stat"><b>${lots.toFixed(2)}</b><span>Lot size (rounded down)</span></div>
+        <div class="stat"><b>1:${fmt(rr)}</b><span>Reward:risk ${rr >= 2 ? '✓' : '✗ need 1:2'}</span></div>
+        <div class="stat"><b>$${fmt(td * cs * Math.max(lots, 0.01))}</b><span>Profit if target hits</span></div>
+      </div>
+      <div class="formula">1. Risk $        = balance × risk%            = ${fmt(bal)} × ${risk}% = $${fmt(riskUsd)}
+2. Stop distance = |entry − stop|             = |${e} − ${s}| = $${fmt(sd)}
+3. $ per lot     = stop distance × ${cs} oz      = ${fmt(sd)} × ${cs} = $${fmt(sd * cs)}
+4. Lots          = risk $ ÷ $ per lot          = ${fmt(riskUsd)} ÷ ${fmt(sd * cs)} = ${lotsExact.toFixed(4)} → ${lots.toFixed(2)}
+5. Reward:risk   = |target − entry| ÷ stop     = ${fmt(td)} ÷ ${fmt(sd)} = ${fmt(rr)}
+6. ATR check     = stop ≥ 1.5 × ATR?           = ${fmt(sd)} ≥ ${fmt(1.5 * atr)} → ${atrOk ? 'yes' : 'NO, stop is inside normal noise'}</div>
+      ${lots < 0.01 ? `<p class="loss">⚠ The smallest lot (0.01) would risk $${fmt(minRisk)}, which is ${fmt(minRisk / bal * 100, 1)}% of your account. That breaks the 1% rule. Options: a cent account, a setup with a tighter (but still ≥ 1.5 ATR) stop, or keep practising on demo while you build capital.</p>` : `<p class="win">✓ ${lots.toFixed(2)} lots keeps your risk at $${fmt(lots * sd * cs)} (${fmt(lots * sd * cs / bal * 100, 2)}% of the account).</p>`}`;
+    let b = bal, rows = '';
+    for (let n = 1; n <= 10; n++) { b *= 1 - risk / 100; if ([1, 3, 5, 8, 10].includes(n)) rows += `<tr><td>${n} losses in a row</td><td class="loss">−${fmt((1 - b / bal) * 100, 1)}% ($${fmt(b)})</td></tr>`; }
+    $('c_streak').innerHTML = rows;
+    $('c_be').innerHTML = [1, 1.5, 2, 3].map((r) => `<tr><td>1:${r}</td><td>${fmt(100 / (1 + r), 1)}%</td></tr>`).join('');
+    let g = bal; rows = '';
+    for (let w = 1; w <= 52; w++) { g *= 1 + (2 * risk) / 100; if ([4, 12, 26, 52].includes(w)) rows += `<tr><td>${w} weeks</td><td>$${fmt(g)}</td></tr>`; }
+    $('c_grow').innerHTML = rows;
+  }
+  document.querySelectorAll('input,select').forEach((el) => el.addEventListener('input', calc));
+  $('c_live').addEventListener('click', async () => {
+    const d = await Coach.api('/api/analysis?interval=1h');
+    const p = d.coach.plan;
+    $('c_dir').value = p.direction; $('c_entry').value = p.entry; $('c_stop').value = p.stop; $('c_tp').value = p.target; $('c_atr').value = d.coach.atr;
+    calc();
+    Coach.toast(`Loaded live ${p.direction} plan from ${d.source}.`);
+  });
+  calc();
+})();
+</script>

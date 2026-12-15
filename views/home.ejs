@@ -1,0 +1,108 @@
+<div class="hello">
+  <div>
+    <h1 id="hi">Welcome</h1>
+    <p id="hiSub">Here is your gold desk for today.</p>
+  </div>
+  <div class="page-head" style="margin:0 0 0 auto"><div class="actions">
+    <a class="btn ghost" href="/briefings">Today's briefing</a>
+    <a class="btn" href="/signals">Open live signals</a>
+  </div></div>
+</div>
+
+<div class="kpis">
+  <a class="kpi" href="/coach"><span class="k-label">Gold price</span><span class="k-val gold" id="kPrice">—</span><span class="k-sub" id="kPriceSub">XAU/USD</span></a>
+  <a class="kpi" href="/signals"><span class="k-label">Signal now</span><span class="k-val" id="kSig">—</span><span class="k-sub" id="kSigSub"></span></a>
+  <a class="kpi" href="/briefings"><span class="k-label">Bias (latest briefing)</span><span class="k-val" id="kBias">—</span><span class="k-sub" id="kBiasSub"></span></a>
+  <a class="kpi" href="/lab"><span class="k-label">Strategy</span><span class="k-val" id="kStrat" style="font-size:17px">—</span><span class="k-sub" id="kStratSub"></span></a>
+  <a class="kpi" href="/signals"><span class="k-label">Account</span><span class="k-val" id="kAcct">—</span><span class="k-sub" id="kAcctSub"></span></a>
+  <a class="kpi" href="/autotrade"><span class="k-label">MT5 robot</span><span class="k-val" id="kBot">—</span><span class="k-sub" id="kBotSub"></span></a>
+</div>
+
+<div class="ov-grid">
+  <section>
+    <div class="card">
+      <div class="card-head"><h3>Gold · H1 with your coach's NCI marks</h3><a href="/coach">Open full chart →</a></div>
+      <div class="mini-chart" id="miniChart"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Signal status</h3><span class="status-pill" id="sigPill">—</span><a href="/signals">Details →</a></div>
+      <div style="font-size:18px;font-weight:700" id="sigHead">Loading…</div>
+      <p class="muted" style="margin:6px 0 0" id="sigDetail"></p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Morning briefing</h3><a href="/briefings">All briefings →</a></div>
+      <div id="briefBox" class="muted">Loading…</div>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <div class="card-head"><h3>Getting started</h3><span class="muted small" id="setupCount"></span><a href="/guides">Full guide →</a></div>
+      <div class="bar" style="margin-bottom:6px"><div id="setupBar" style="width:0"></div></div>
+      <ul class="steps" id="steps"></ul>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Learning</h3><a href="/lessons">All lessons →</a></div>
+      <div id="learnBox" class="muted">Loading…</div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Journal</h3><a href="/journal">Open journal →</a></div>
+      <div id="journalBox" class="muted">Loading…</div>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const fmt = Coach.fmt;
+  const word = { BUY_NOW: 'BUY now', SELL_NOW: 'SELL now', GET_READY: 'Get ready', IN_TRADE: 'In a trade', NO_TRADE: 'No trade', DATA: 'Price feed problem', WAIT: 'Wait', CLOSED: 'Market closed', MISSED: 'Missed', BLOCKED: 'Paused' };
+  function greet(name) {
+    const h = +new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', hour: '2-digit', hour12: false });
+    $('hi').textContent = `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${name}`;
+    $('hiSub').textContent = new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Lusaka', weekday: 'long', day: 'numeric', month: 'long' }) + ' · Zambia time';
+  }
+  async function load() {
+    const d = await Coach.api('/api/overview');
+    greet(d.user ? (d.user.name || d.user.username) : 'trader');
+    if (d.price) $('kPrice').textContent = fmt(d.price);
+    $('kPriceSub').textContent = d.demo ? 'Demo data: connect real prices' : `Live · ${d.provider}`;
+    const s = d.signal, st = String(s.status || '').toUpperCase();
+    $('kSig').textContent = word[st] || st || '—';
+    $('kSig').className = 'k-val ' + (st === 'BUY_NOW' ? 'up' : st === 'SELL_NOW' ? 'down' : st === 'GET_READY' ? 'gold' : '');
+    $('kSigSub').textContent = s.entryTf ? `${s.entryTf} entries` : '';
+    $('sigPill').textContent = word[st] || st; $('sigPill').className = 'status-pill ' + st.toLowerCase();
+    $('sigHead').textContent = s.headline || '—'; $('sigDetail').textContent = s.detail || '';
+    const b = d.briefing;
+    $('kBias').textContent = b ? b.bias : '—';
+    $('kBias').className = 'k-val ' + (b && b.bias === 'BUY' ? 'up' : b && b.bias === 'SELL' ? 'down' : '');
+    $('kBiasSub').textContent = b ? `${b.kind === 'newyork' ? 'NY update' : 'Morning'} · ${Coach.catTime(b.at)}` : 'Briefing at 09:30 CAT on weekdays';
+    $('briefBox').innerHTML = b ? `<div style="font-weight:700;font-size:16px;color:var(--text)">${b.headline || ''}</div>${b.nci ? `<p style="margin:8px 0 0">${b.nci}</p>` : ''}${b.grade ? `<p class="small" style="margin:8px 0 0">Graded: <b>${b.grade.result || b.grade}</b></p>` : ''}` : 'No briefing yet today. The first one arrives at 09:30 CAT on weekdays, or create one now on the Briefing page.';
+    $('kStrat').textContent = d.strategy.name.split(':')[0];
+    $('kStratSub').textContent = d.strategy.chosen ? (d.strategy.auto ? 'Lab auto-pick on' : 'Chosen by you') : 'Not chosen yet: open the Lab';
+    const a = d.account;
+    $('kAcct').textContent = '$' + fmt(a.balance);
+    $('kAcctSub').textContent = `${a.type === 'cent' ? 'Cent' : 'Standard'} · ${a.mode === 'aggressive' ? 'Aggressive' : 'Normal'} · ${a.riskPct}% = $${fmt(a.riskAmount)}/trade`;
+    const r = d.robot;
+    $('kBot').textContent = r.online ? 'Online' : r.last ? 'Offline' : 'Not connected';
+    $('kBot').className = 'k-val ' + (r.online ? 'up' : '');
+    $('kBotSub').textContent = r.enabled ? 'Auto-trading ON' : 'Auto-trading OFF';
+    // setup checklist
+    const passed = JSON.parse(localStorage.getItem('nciCases') || '[]').some((h) => h.score >= 16);
+    const steps = d.setup.map((x) => (x.id === 'cases' ? { ...x, done: passed } : x));
+    const n = steps.filter((x) => x.done).length;
+    $('setupCount').textContent = `${n} of ${steps.length}`; $('setupBar').style.width = (n / steps.length * 100) + '%';
+    $('steps').innerHTML = steps.map((x, i) => `<li class="${x.done ? 'done' : ''}"><span class="dot">${x.done ? '✓' : i + 1}</span><div><b>${x.label}</b><small>${x.hint}</small></div>${x.done ? '' : `<a class="go" href="${x.href}">Do it →</a>`}</li>`).join('');
+    const L = d.learning;
+    $('learnBox').innerHTML = `<div style="display:flex;justify-content:space-between;color:var(--text)"><b>${L.done} of ${L.total} lessons</b><span class="muted small">NCI: ${L.nciDone}/${L.nciTotal}</span></div><div class="bar" style="margin:8px 0 12px"><div style="width:${L.done / L.total * 100}%"></div></div>${L.next ? `<a class="btn ghost block" href="/lessons/${L.next.id}">Continue: Lesson ${L.next.id}, ${L.next.title}</a>` : '<b class="win">All lessons done ✓</b>'}`;
+    const j = d.journal;
+    $('journalBox').innerHTML = `<div class="kpis" style="grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px">
+      <div><div class="muted small">Trades</div><b style="font-size:18px;color:var(--text)">${j.closed}</b></div>
+      <div><div class="muted small">Win rate</div><b style="font-size:18px;color:var(--text)">${j.winRate}%</b></div>
+      <div><div class="muted small">Avg R</div><b style="font-size:18px" class="${j.expectancy >= 0 ? 'win' : 'loss'}">${j.expectancy}</b></div></div>` +
+      (j.recent.length ? j.recent.map((t) => `<div class="list-row"><span class="tag ${t.direction === 'BUY' ? 'up' : 'down'}">${t.direction}</span> ${fmt(t.entry)} <span class="muted small">${t.paper ? 'paper' : 'real'}</span><span class="r ${t.r > 0 ? 'win' : t.r < 0 ? 'loss' : ''}">${t.status === 'open' ? 'open' : (t.r > 0 ? '+' : '') + t.r + 'R'}</span></div>`).join('') : '<p class="muted small">No trades yet. Log demo trades from the signals page.</p>');
+  }
+  load().catch((e) => Coach.toast(e.message));
+  Coach.onTick((t) => { $('kPrice').textContent = fmt(t.price); });
+  const cc = CoachChart($('miniChart'), { interval: '1h', overlays: ['nci'] });
+  cc.load('1h').then(() => cc.focus(90)).catch(() => {});
+})();
+</script>

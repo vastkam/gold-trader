@@ -1,0 +1,153 @@
+<p class="muted"><a href="/lessons">Lessons</a> / <%= lesson.module %> / Lesson <%= lesson.id %> of <%= count %></p>
+<h1><%= lesson.title %></h1>
+<div class="simple-box"><b>In simple words:</b> <%= lesson.simple %></div>
+<%- include('../partials/narrator', { intro: 'Press “Teach me” and I will teach this lesson out loud, pointing at the live chart' + (lesson.examples ? ', then walk you through real examples from past weeks.' : '.') + ' You can pause, skip, or switch to captions only.' }) %>
+<div class="grid">
+  <section>
+    <div class="card">
+      <div class="toolbar"><span class="chip" id="tfChip">Live chart</span>
+        <span class="muted" style="font-size:13px" id="chartNote">Goal: <%= lesson.goal %></span>
+        <button class="btn ghost sm" id="backLive" style="margin-left:auto;display:none">↩ Back to live chart</button></div>
+      <div class="lesson-chart" id="lchart"></div>
+      <div id="lessonLive" class="muted" style="font-size:13px;margin-top:8px"></div>
+    </div>
+    <% if (lesson.backtest) { %>
+    <div class="card" id="btCard"><h3>Strategy results on past data</h3><div id="btStats" class="stats"></div><p class="muted" id="btNote" style="font-size:13px"></p></div>
+    <% } %>
+    <% if (lesson.examples) { %>
+    <div class="card" id="exCard">
+      <h3>Real examples from gold history</h3>
+      <p class="muted" style="font-size:13px;margin-top:-4px">Click an example to see it on the chart. Each one shows what happened next, including the ones that failed.</p>
+      <div id="hourBars"></div>
+      <div class="examples" id="examples"><p class="muted">Finding examples in past data…</p></div>
+    </div>
+    <% } %>
+    <div class="card lesson-body"><%- lesson.body %></div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>Remember</h3>
+      <ul class="keypoints"><% lesson.keyPoints.forEach(function (k) { %><li><%= k %></li><% }) %></ul>
+    </div>
+    <div class="card">
+      <h3>Formulas</h3>
+      <% lesson.formulas.forEach(function (f) { %><div class="formula"><%= f %></div><% }) %>
+    </div>
+    <div class="card quiz" id="quiz">
+      <h3>Quick check</h3>
+      <% lesson.quiz.forEach(function (q, qi) { %>
+        <div class="q" data-q="<%= qi %>" data-answer="<%= q.answer %>">
+          <p><b><%= qi + 1 %>.</b> <%= q.q %></p>
+          <% q.options.forEach(function (o, i) { %><button class="opt" data-i="<%= i %>"><%= o %></button><% }) %>
+          <p class="explain muted" style="display:none"><%= q.explain %></p>
+        </div>
+      <% }) %>
+      <p id="score" class="muted"></p>
+    </div>
+    <div class="card">
+      <h3>Practice on the chart</h3>
+      <p><%= lesson.practice %></p>
+      <button class="btn" id="complete"><%= done ? '✓ Completed (mark again)' : 'Mark lesson complete' %></button>
+    </div>
+    <div class="card" style="display:flex;justify-content:space-between;gap:10px">
+      <% if (prev) { %><a href="/lessons/<%= prev.id %>">← <%= prev.title %></a><% } else { %><span></span><% } %>
+      <% if (next) { %><a href="/lessons/<%= next.id %>" style="text-align:right"><%= next.title %> →</a><% } else { %><a href="/practice">Practice on real history →</a><% } %>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const lesson = <%- JSON.stringify({ id: lesson.id, chart: lesson.chart, script: lesson.script || null, examples: lesson.examples || null, backtest: !!lesson.backtest, title: lesson.title, simple: lesson.simple, keyPoints: lesson.keyPoints }) %>;
+  const TF = { '15min': 'M15', '1h': 'H1', '4h': 'H4', '1day': 'D1' };
+  const fmt = Coach.fmt;
+  const $ = (id) => document.getElementById(id);
+  const cc = CoachChart($('lchart'), {
+    interval: lesson.chart.interval, overlays: lesson.chart.overlays,
+    onData(d) { $('tfChip').textContent = 'Chart · ' + TF[d.interval]; $('lessonLive').textContent = `Source: ${d.source} · last candle ${Coach.catTime(d.candles.at(-1).time)} CAT`; },
+  });
+  const ready = cc.load(lesson.chart.interval).catch((e) => Coach.toast(e.message));
+  const layer = ChartDrawings(cc, $('lchart'), null);
+  const T = LessonScripts.teacher(cc, layer);
+  let examples = [];
+  const exReady = lesson.examples ? Coach.api('/api/examples/' + lesson.examples).then((r) => { examples = r.examples; renderExamples(r); return r; }).catch((e) => { $('examples').textContent = e.message; }) : Promise.resolve(null);
+
+  function renderExamples(r) {
+    if (r.hours) {
+      const max = Math.max(...r.hours.map((h) => h.avgRange));
+      $('hourBars').innerHTML = '<p style="margin:0 0 6px"><b>Average hourly move by hour of day (Zambia time)</b></p><div class="hours">' +
+        r.hours.map((h) => `<div title="${h.hour}:00 avg $${h.avgRange}"><span style="height:${(h.avgRange / max) * 100}%" class="${h.hour >= 15 && h.hour < 19 ? 'hot' : ''}"></span><small>${h.hour}</small></div>`).join('') + '</div>';
+    }
+    if (!r.examples.length) { $('examples').innerHTML = '<p class="muted">No clear examples in the recent data yet. Check back after a few more trading days.</p>'; return; }
+    $('examples').innerHTML = r.examples.map((e, k) => `
+      <button class="example ${e.outcome.good ? 'good' : 'bad'}" data-k="${k}">
+        <span class="when">${e.ago} · ${Coach.catTime(e.time)} · ${TF[e.interval]}</span>
+        <b>${e.title}</b>
+        <span class="res">${e.outcome.good ? '✓' : '✗'} ${e.outcome.text}</span>
+      </button>`).join('');
+  }
+  async function showExample(e) {
+    if (cc.interval !== e.interval) await cc.load(e.interval);
+    T.clear();
+    T.overlays(e.showEma ? ['ema'] : []);
+    cc.focusTimes(e.from, e.to);
+    e.marks.forEach((m) => T.add(m));
+    $('backLive').style.display = '';
+    $('chartNote').textContent = e.title + ' — ' + e.ago;
+    document.querySelectorAll('.example').forEach((b) => b.classList.toggle('on', b.dataset.k == examples.indexOf(e)));
+  }
+  window.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('.example');
+    if (!b) return;
+    const e = examples[+b.dataset.k];
+    await showExample(e);
+    $('lessonLive').innerHTML = '<b>What happened:</b> ' + e.story.join(' ');
+  });
+  $('backLive').addEventListener('click', async () => {
+    T.clear(); await cc.load(lesson.chart.interval); cc.setOverlays(lesson.chart.overlays); cc.focus(150);
+    $('backLive').style.display = 'none'; $('chartNote').textContent = '';
+    document.querySelectorAll('.example').forEach((b) => b.classList.remove('on'));
+  });
+
+  if (lesson.backtest) Coach.api('/api/backtest').then((bt) => {
+    const s = bt.stats;
+    $('btStats').innerHTML = [[s.trades, 'Setups found'], [s.winRate + '%', 'Win rate'], [(s.totalR > 0 ? '+' : '') + s.totalR + 'R', 'Total result'], [s.avgR + 'R', 'Average per trade'], [s.worstLosingStreak, 'Worst losing streak'], [s.maxDrawdownR + 'R', 'Biggest drawdown']]
+      .map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+    $('btNote').textContent = `Tested ${bt.bars} hourly candles from ${Coach.catTime(bt.from)} to ${Coach.catTime(bt.to)} (${bt.source}). ${bt.nearMisses} more moments passed 5 of the 6 rules but were skipped. At 1% risk, ${s.totalR}R ≈ ${s.totalR}% of the account.` + (bt.demo ? ' NOTE: this is demo data, so these numbers mean nothing about the real market. Run with a data key to test on real gold.' : '');
+    examples = bt.examples; renderExamples({ examples });
+  });
+
+  Narrator($('narrator'), async () => {
+    await ready;
+    const r = await exReady;
+    if (cc.interval !== lesson.chart.interval) await cc.load(lesson.chart.interval);
+    const steps = LessonScripts.forLesson(lesson, T);
+    (lesson.backtest ? examples : examples).forEach((e, k) => {
+      e.story.forEach((line, j) => steps.push({
+        say: (j === 0 ? `Example ${k + 1}, from ${e.ago}. ${e.title.replace(/[−]/g, 'minus ')}. ` : '') + line,
+        do: j === 0 ? () => showExample(e) : null,
+      }));
+    });
+    if (examples.length) steps.push({ say: 'That is the end of the examples. Notice that not every example worked. That is why we combine several reasons, use a stop on every trade, and risk only one percent. Now try the quick check on the right.', do: () => {} });
+    return steps;
+  });
+
+  let right = 0, answered = 0;
+  document.querySelectorAll('#quiz .q').forEach((q) => q.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.opt');
+    if (!b || q.dataset.done) return;
+    q.dataset.done = 1; answered++;
+    const ok = +b.dataset.i === +q.dataset.answer;
+    if (ok) right++;
+    b.classList.add(ok ? 'right' : 'wrong');
+    q.querySelector(`.opt[data-i="${q.dataset.answer}"]`).classList.add('right');
+    q.querySelector('.explain').style.display = 'block';
+    q.querySelector('.explain').textContent = (ok ? 'Correct. ' : 'Not quite. ') + q.querySelector('.explain').textContent;
+    $('score').textContent = `Score: ${right} of ${answered}`;
+  }));
+  $('complete').addEventListener('click', async () => {
+    await Coach.api(`/api/progress/${lesson.id}`, { method: 'POST', body: { quizCorrect: right === answered && answered > 0 } });
+    $('complete').textContent = '✓ Completed';
+    Coach.toast('Progress saved.');
+  });
+})();
+</script>

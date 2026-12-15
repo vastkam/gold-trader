@@ -1,0 +1,144 @@
+<h1>Strategy Lab</h1>
+<p class="sub">Twenty versions of a gold strategy (including your coach's NCI market structure method), tested on the same history. Each one is tested on the older months (<b>training</b>), then on the most recent months it never saw (<b>unseen</b>). A strategy that only does well on the training months probably got lucky. Pick one that made money on both. Your live signals will then use it.</p>
+<div class="banner" style="border-radius:10px;margin-bottom:14px;border:1px solid #3d3220">
+  <b>How to read this honestly:</b> a few months of gold is a small sample, so all results here have <b>low confidence</b>. The best strategy on past months can still lose next month. Each trade pays a spread of $<span id="spread">0.35</span>. Real trading also has slippage and your own mistakes. Use the winner on <b>demo first</b>, and check this page again every couple of weeks.
+</div>
+<div class="card" id="recCard"><h3>Recommendation</h3><div id="rec">Testing strategies on the history… (takes a few seconds)</div></div>
+<div class="card" id="cniiCard">
+  <h3>CNII: self-tuned on the last ~2 months</h3>
+  <div id="cnii">Tuning…</div>
+</div>
+<div class="card">
+  <h3>Equity curves (total R over time, training + unseen)</h3>
+  <div id="eq" style="height:300px"></div>
+  <div class="legend" id="eqLegend"></div>
+</div>
+<div class="card">
+  <h3>All strategies, best on unseen months first</h3>
+  <div style="overflow-x:auto">
+  <table class="trades" id="labTbl"><thead><tr>
+    <th>Strategy</th><th>Training<br><small class="muted">trades · win% · total</small></th><th>Unseen months<br><small class="muted">trades · win% · total</small></th>
+    <th>Profit factor<br><small class="muted">unseen</small></th><th>Worst losing streak</th><th>Trades / week</th><th>Verdict</th><th></th>
+  </tr></thead><tbody></tbody></table>
+  </div>
+  <p class="muted" style="font-size:12px" id="period"></p>
+</div>
+<div class="card" id="compare">
+  <h3 id="cmpTitle">Normal vs aggressive: H1 entries vs M15 entries, on the same weeks</h3>
+  <p class="muted" style="font-size:13px;margin-top:0" id="cmpIntro">Loading…</p>
+  <div style="overflow-x:auto"><table class="trades" id="cmpTf"><thead><tr><th>Entries</th><th>Trades</th><th>Win %</th><th>Total R</th><th>Profit factor</th><th>Worst losing streak</th><th>Trades / week</th></tr></thead><tbody></tbody></table></div>
+  <h3 style="margin-top:16px">What would have happened to $100</h3>
+  <div style="overflow-x:auto"><table class="trades" id="cmpGrowth"><thead><tr><th>Mode</th><th>End balance</th><th>Return</th><th>Lowest balance</th><th>Biggest drop from a high</th><th>Worst losing streak</th></tr></thead><tbody></tbody></table></div>
+  <div id="growthChart" style="height:240px;margin-top:10px"></div>
+  <div class="legend" id="growthLegend"></div>
+  <p class="muted" style="font-size:12px" id="cmpNote"></p>
+</div>
+<div class="card lesson-body">
+  <h3>What the numbers mean</h3>
+  <ul>
+    <li><b>R</b> = how many times your risk you made or lost. At 1% risk, +5R ≈ +5% of your account.</li>
+    <li><b>Win %</b>: how many trades won. At 1:2 you only need about 34% (after the spread) to break even.</li>
+    <li><b>Profit factor</b>: money won ÷ money lost. Above 1 makes money; 1.5+ is good.</li>
+    <li><b>Worst losing streak</b>: expect it to happen again. Could you handle it without breaking your rules?</li>
+    <li><b>Confidence</b>: fewer than 20 trades = very low, 20–50 = low, 50+ = medium. Nothing here is high confidence.</li>
+  </ul>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt;
+  const COLORS = ['#e2b54a', '#26a69a', '#5b9cff', '#b48cff', '#ef5350', '#f0a33a', '#7dd3fc', '#f472b6'];
+  const chart = LightweightCharts.createChart($('eq'), { autoSize: true, layout: { background: { color: '#12151b' }, textColor: '#aab2c0' }, grid: { vertLines: { color: '#1c2029' }, horzLines: { color: '#1c2029' } }, timeScale: { timeVisible: true } });
+  const R = (x) => `${x > 0 ? '+' : ''}${x}R`;
+  async function load() {
+    const d = await Coach.api('/api/lab');
+    $('spread').textContent = d.spread;
+    $('period').textContent = `Training: ${Coach.catTime(d.period.from)} → ${Coach.catTime(d.period.split)}. Unseen: ${Coach.catTime(d.period.split)} → ${Coach.catTime(d.period.to)}. Source: ${d.source}.` + (d.demo ? ' DEMO DATA: these results are from simulated prices and say nothing about real gold.' : '');
+    const rec = d.results.find((r) => r.id === d.recommended);
+    const active = d.results.find((r) => r.id === d.active);
+    $('rec').innerHTML = (rec
+      ? `<p style="font-size:17px">Best on unseen months: <b>${rec.name}</b>: ${R(rec.test.totalR)} on ${rec.test.closed} unseen trades (${rec.test.winRate}% won), and ${R(rec.train.totalR)} on training. Confidence: <b>${rec.confidence}</b>.</p>
+         ${rec.id === d.active ? '<p class="win">✓ Your live signals already use this strategy.</p>' : `<button class="btn" data-use="${rec.id}">Use this for my live signals</button>`}`
+      : `<p style="font-size:17px"><b>No strategy made money on both training and unseen months.</b> That is an honest result, and it happens. Do not trade real money from signals right now. Keep practising on demo, and check again in a couple of weeks when there is more data.</p>`)
+      + `<p class="muted">Live signals currently use: <b>${active ? active.name : d.active}</b>.</p>`
+      + `<label class="chip"><input type="checkbox" id="labAuto" ${d.auto.on ? 'checked' : ''}> Choose automatically: once a day, switch to the strategy that passes the unseen-months test on real data</label>`
+      + (d.auto.note ? `<p class="${d.auto.warning ? 'loss' : 'muted'}" style="font-size:13px">${d.auto.lastRun ? 'Last check ' + Coach.catTime(d.auto.lastRun) + ': ' : ''}${d.auto.note}</p>` : '');
+    renderCnii(d);
+    $('labAuto').onchange = async (e) => { const a = await Coach.api('/api/lab/auto', { method: 'POST', body: { on: e.target.checked } }); Coach.toast(a.note || 'Saved.'); };
+    $('labTbl').querySelector('tbody').innerHTML = d.results.map((r) => `
+      <tr${r.id === d.active ? ' style="background:rgba(226,181,74,.08)"' : ''}>
+        <td><b>${r.name}</b>${r.id === d.recommended ? ' <span class="tag up">recommended</span>' : ''}${r.id === d.active ? ' <span class="tag side">live</span>' : ''}<br><small class="muted">${r.short}</small></td>
+        <td>${r.train.closed} · ${r.train.winRate}% · <b class="${r.train.totalR > 0 ? 'win' : 'loss'}">${R(r.train.totalR)}</b></td>
+        <td>${r.test.closed} · ${r.test.winRate}% · <b class="${r.test.totalR > 0 ? 'win' : 'loss'}">${R(r.test.totalR)}</b></td>
+        <td>${r.test.profitFactor}</td>
+        <td>${Math.max(r.train.worstLosingStreak, r.test.worstLosingStreak)}</td>
+        <td>${fmt(r.trades / (r.weeks || Math.max(1, (d.period.to - d.period.from) / 604800)), 1)}${r.base === '15min' ? `<br><small class="muted">M15: last ${r.weeks} weeks</small>` : ''}</td>
+        <td><small>${r.verdict}<br>Confidence: ${r.confidence}</small></td>
+        <td>${r.id === d.active ? '' : `<button class="btn ghost sm" data-use="${r.id}">Use</button>`}</td>
+      </tr>`).join('');
+    chart.panes(); // ensure created
+    d.results.forEach((r, k) => {
+      const s = chart.addSeries(LightweightCharts.LineSeries, { color: COLORS[k % COLORS.length], lineWidth: r.id === d.recommended ? 3 : 1.5, priceLineVisible: false, lastValueVisible: false });
+      const seen = new Set();
+      s.setData(r.curve.map((p) => { let t = p.time; while (seen.has(t)) t++; seen.add(t); return { time: t + 7200, value: p.value }; }));
+    });
+    const split = chart.addSeries(LightweightCharts.LineSeries, { color: '#6b7383', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+    const vals = d.results.flatMap((r) => r.curve.map((p) => p.value));
+    if (vals.length) split.setData([{ time: d.period.split + 7200, value: Math.min(...vals, 0) }, { time: d.period.split + 7201, value: Math.max(...vals, 0) }]);
+    chart.timeScale().fitContent();
+    renderCompare(d);
+    $('eqLegend').innerHTML = d.results.map((r, k) => `<span><i style="background:${COLORS[k % COLORS.length]}"></i>${r.name}</span>`).join('') + '<span><i style="background:#6b7383"></i>start of unseen months</span>';
+  }
+  function renderCompare(d) {
+    const c = d.compare;
+    if (!c) { $('cmpIntro').textContent = 'Not enough M15 history for this comparison yet.'; return; }
+    if (c.kind === 'nci') {
+      $('cmpTitle').textContent = c.family === 'bravefx' ? `${c.labels[0]} vs ${c.aggrName}, on the same weeks` : `Your coach's NCI vs ${c.aggrName}, on the same weeks`;
+      $('cmpIntro').innerHTML = `Period: the last ${c.weeks} weeks (${Coach.catTime(c.from)} → ${Coach.catTime(c.to)}) of candles. Normal = <b>${c.strategy.name}</b>, max 2 trades a day. Aggressive = ${c.family === 'bravefx' ? 'BraveFx aggressive trader (breakouts without retest, M15 entries, fixed 1.5R)' : c.aggrName === 'CNII' ? 'CNII with its self-tuned settings' : 'NCI aggressive (every zone, wider zone, RR from 1.5)'}, max 3 trades a day. Both stop for the day after 2 losses and pay the $${d.spread} spread.`;
+    } else
+    $('cmpIntro').innerHTML = `Strategy rules: <b>${c.strategy.name}</b>. Period: the last ${c.weeks} weeks (${Coach.catTime(c.from)} → ${Coach.catTime(c.to)}), because the free data only goes back about 2 months on M15. Normal = H1 entry candle, max 2 trades a day. Aggressive = M15 entry candle inside the same H1 zones (D1 + H4 trend still required), tighter 1 ATR stop, max 3 trades a day. Both stop for the day after 2 losses and pay the $${d.spread} spread.`;
+    const row = (name, x) => `<tr><td><b>${name}</b></td><td>${x.closed}</td><td>${x.winRate}%</td><td class="${x.totalR > 0 ? 'win' : 'loss'}"><b>${R(x.totalR)}</b></td><td>${x.profitFactor}</td><td>${x.worstLosingStreak}</td><td>${x.perWeek}</td></tr>`;
+    $('cmpTf').querySelector('tbody').innerHTML = row(c.labels ? c.labels[0] : 'H1 entries (normal)', c.h1) + row(c.labels ? c.labels[1] : 'M15 entries (aggressive)', c.m15);
+    const GC = ['#26a69a', '#e2b54a', '#ef5350', '#8a6d6d'];
+    $('cmpGrowth').querySelector('tbody').innerHTML = c.growth.map((g, k) => `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${GC[k]}"></i> ${g.label}${g.braked ? `<br><small class="muted">brake was on for ${g.braked} trade(s)</small>` : ''}</td>
+      <td><b class="${g.final >= 100 ? 'win' : 'loss'}">$${fmt(g.final)}</b></td><td>${g.returnPct > 0 ? '+' : ''}${g.returnPct}%</td><td>$${fmt(g.low)}</td><td class="loss">−${g.maxDrawdownPct}%</td><td>${g.worstLosingStreak}</td></tr>`).join('');
+    const gch = LightweightCharts.createChart($('growthChart'), { autoSize: true, layout: { background: { color: '#12151b' }, textColor: '#aab2c0' }, grid: { vertLines: { color: '#1c2029' }, horzLines: { color: '#1c2029' } }, timeScale: { timeVisible: true } });
+    c.growth.forEach((g, k) => {
+      const sr = gch.addSeries(LightweightCharts.LineSeries, { color: GC[k], lineWidth: k === 0 ? 3 : 2, lineStyle: k === 3 ? 2 : 0, priceLineVisible: false, lastValueVisible: true });
+      const seen = new Set();
+      sr.setData([{ time: c.from + 7200, value: 100 }, ...g.curve.map((p) => { let t = p.time + 7200; while (seen.has(t) || t <= c.from + 7200) t++; seen.add(t); return { time: t, value: p.value }; })]);
+    });
+    gch.timeScale().fitContent();
+    $('growthLegend').innerHTML = c.growth.map((g, k) => `<span><i style="background:${GC[k]}"></i>${g.id === 'normal' ? 'Normal 1%' : g.id === 'aggr3' ? 'Aggressive 3%' : g.id === 'aggr5' ? 'Aggressive 5%' : '5% without brake'}</span>`).join('');
+    const better = c.growth[1].final > c.growth[0].final;
+    $('cmpNote').innerHTML = `${c.note} ${better ? 'Aggressive did better in these weeks, but the same trades with a few more losses in a row would have hurt it much more than normal mode.' : 'Aggressive did worse in these weeks: bigger risk makes the same losing run hurt more.'} Lot sizes are rounded down to 0.01 in real life, so small accounts will differ a little.${d.demo ? ' <b>DEMO DATA: simulated prices, says nothing about real gold.</b>' : ''}`;
+  }
+  function renderCnii(d) {
+    const c = d.cnii;
+    if (!c) { $('cnii').innerHTML = '<p class="muted">Needs at least 600 M15 candles. Not enough data yet.</p>'; return; }
+    const st = (x) => `${x.closed} trades · ${x.winRate}% won · <b class="${x.totalR > 0 ? 'win' : 'loss'}">${R(x.totalR)}</b> · profit factor ${x.profitFactor} · worst losing run ${x.worstLosingStreak}`;
+    const g = (arr) => arr.map((x) => `<b>${x.risk}%</b>: $100 → <b class="${x.final >= 100 ? 'win' : 'loss'}">$${x.final}</b> (${x.returnPct > 0 ? '+' : ''}${x.returnPct}%, biggest drop ${x.maxDD}%)`).join(' &nbsp;·&nbsp; ');
+    $('cnii').innerHTML = `
+      <p style="font-size:15px" class="${c.recommended ? 'win' : 'loss'}"><b>${c.recommended ? '✓ ' : '✗ '}${c.verdict}</b></p>
+      <p class="muted" style="font-size:13px">CNII is your coach's NCI structure with extra candle triggers (rejection pin bar, engulfing) and a fixed-RR option. It tried <b>${c.tried}</b> settings on the training weeks (${Coach.catTime(c.from)} → ${Coach.catTime(c.split)}), kept the best one, then tested it on the <b>${c.weeksTest} most recent weeks</b> it never saw (${Coach.catTime(c.split)} → ${Coach.catTime(c.to)}). ${c.positiveShare} of ${c.tried} settings made money on training. Re-tuned once a day. Up to 3 trades a day, stops after 2 losses.</p>
+      <p><b>Chosen settings:</b> ${c.describe.join(' · ')}</p>
+      <table class="trades"><tbody>
+        <tr><td>Training weeks (it was tuned here, so this looks better than reality)</td><td>${st(c.train)}</td></tr>
+        <tr><td><b>Unseen recent weeks (the honest test)</b></td><td>${st(c.test)}</td></tr>
+        <tr><td>$100 on the unseen weeks</td><td>${g(c.growthTest)}</td></tr>
+        <tr><td>$100 over the whole period (includes the tuned weeks)</td><td>${g(c.growthAll)}</td></tr>
+      </tbody></table>
+      <p class="muted" style="font-size:12px">Last tuned ${Coach.catTime(c.tunedAt)}. A strategy picked as "best of ${c.tried}" on past weeks always looks good on those weeks: only the unseen line counts. Past weeks do not promise future ones.${d.demo ? ' <b>DEMO DATA: simulated prices, says nothing about real gold.</b>' : ''}</p>
+      ${d.active === 'cnii' ? '<p class="win">✓ Your live signals use CNII. Switch on Aggressive mode on the Live signals page for 3–5% risk.</p>' : `<button class="btn" data-use="cnii">Use CNII for my live signals</button>`}
+      <button class="btn ghost" id="cniiTune">Re-tune now</button>`;
+    $('cniiTune').onclick = async () => { $('cniiTune').disabled = true; $('cniiTune').textContent = 'Tuning…'; await Coach.api('/api/lab/cnii/tune', { method: 'POST', body: {} }); location.reload(); };
+  }
+  document.addEventListener('click', async (e) => {
+    const id = e.target.dataset && e.target.dataset.use;
+    if (!id) return;
+    const r = await Coach.api('/api/lab/use', { method: 'POST', body: { id } });
+    Coach.toast(`Live signals now use: <b>${r.name}</b>. Try it on demo first.${id === 'nci_aggr' || id === 'cnii' || id === 'bfx_aggr' ? ' For 3–5% risk and up to 3 trades a day, also switch on Aggressive mode on the Live signals page.' : ''}`, 9000);
+    chart.remove(); location.reload();
+  });
+  load().catch((e) => { $('rec').textContent = e.message; });
+})();
+</script>

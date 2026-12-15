@@ -1,0 +1,14 @@
+<form class="auth-card" method="post" action="/setup" autocomplete="off">
+  <span class="pill">First-time setup</span>
+  <h1>Create your login</h1>
+  <p class="muted">This page only works once. The setup code is printed in the server log when the app starts (run <code>pm2 logs gold-coach</code>).</p>
+  <% if (error) { %><div class="alert err" role="alert"><%= error %></div><% } %>
+  <label class="field"><span>Setup code</span><input name="code" required placeholder="e.g. 3FA9C21B" autocomplete="one-time-code"></label>
+  <div class="two">
+    <label class="field"><span>Your name</span><input name="name" value="<%= values.name || '' %>" placeholder="wezi"></label>
+    <label class="field"><span>Username</span><input name="username" required value="<%= values.username || '' %>" autocomplete="username"></label>
+  </div>
+  <label class="field"><span>Password <small class="muted">(at least 10 characters)</small></span><input name="password" type="password" minlength="10" required autocomplete="new-password"></label>
+  <label class="field"><span>Repeat password</span><input name="password2" type="password" minlength="10" required autocomplete="new-password"></label>
+  <button class="btn btn-lg block" type="submit">Create login and open the guide</button>
+</form>

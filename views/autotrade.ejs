@@ -1,0 +1,134 @@
+<h1>Auto-trade with the MT5 robot</h1>
+<p class="sub">A small robot (an MT5 “Expert Advisor”) runs inside your own MetaTrader 5, already logged in to Exness. Every few seconds it asks this website for signals, then places the trade with the right lot size, stop loss and take profit. It also follows the trade manager: break-even at +1R, trailing, and early exits. <b>Your MT5 password never comes to this website.</b></p>
+<div class="banner" style="border-radius:10px;margin-bottom:14px;border:1px solid #3d3220">
+  <b>Read this first:</b> a robot follows the rules exactly, including on losing days. It will not make the strategy win more often. It only removes hesitation and mistakes. Run it on an <b>Exness demo account</b> for at least 2–4 weeks and compare with the Strategy Lab before you even consider real money. Real-money accounts are blocked twice: here, and in the robot’s own settings.
+</div>
+<div class="grid">
+  <section>
+    <div class="card">
+      <h3>Robot status</h3>
+      <div id="robot" class="muted">Waiting for the robot to connect…</div>
+    </div>
+    <div class="card">
+      <h3>Switches</h3>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <button class="btn" id="enableBtn">…</button>
+        <span id="enableTxt" class="muted"></span>
+      </div>
+      <h4 style="margin:16px 0 6px">The robot may manage its open trades</h4>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label class="chip"><input type="checkbox" data-m="be"> Move stop to break-even at +1R</label>
+        <label class="chip"><input type="checkbox" data-m="trail"> Trail the stop after +1.5R</label>
+        <label class="chip"><input type="checkbox" data-m="exit"> Close early when H1 structure breaks</label>
+        <label class="chip"><input type="checkbox" data-m="weekend"> Close on Friday night</label>
+      </div>
+      <h4 style="margin:16px 0 6px">Real-money accounts</h4>
+      <div id="liveBox"></div>
+      <h4 style="margin:16px 0 6px">Emergency</h4>
+      <button class="btn ghost" id="closeAll" style="border-color:#7a3434;color:#ff9b9b">Close all robot trades now</button>
+      <span class="muted" style="font-size:12px">The robot closes them on its next check (within a few seconds) and auto-trading is switched off.</span>
+    </div>
+    <div class="card">
+      <h3>Robot activity</h3>
+      <table class="trades"><tbody id="events"></tbody></table>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>Robot token</h3>
+      <p class="muted" style="font-size:13px;margin-top:0">The robot proves it is yours with this secret token. It is shown only once. Creating a new one stops the old one.</p>
+      <div id="tokenInfo"></div>
+      <div id="tokenNew" style="display:none" class="formula"></div>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <button class="btn" id="genToken">Create token</button>
+        <button class="btn ghost sm" id="revokeToken">Revoke</button>
+      </div>
+    </div>
+    <div class="card lesson-body">
+      <h3>Set up the robot (10 minutes)</h3>
+      <ol style="padding-left:18px;font-size:14px">
+        <li>Download <a href="/ea/GoldCoachEA.mq5" download><b>GoldCoachEA.mq5</b></a>.</li>
+        <li>In MT5: <b>File → Open Data Folder</b>, then put the file in <code>MQL5/Experts</code>. Open it in MetaEditor (F4) and press <b>Compile</b> (F7).</li>
+        <li>In MT5: <b>Tools → Options → Expert Advisors</b>. Tick “Allow algorithmic trading” and “Allow WebRequest for listed URL”, and add <code id="siteUrl"><%= siteUrl %></code>.</li>
+        <li>Open an <b>XAUUSD</b> chart (on a Cent account: <b>XAUUSDc</b>). Any timeframe.</li>
+        <li>Drag <b>GoldCoachEA</b> onto the chart. In <b>Inputs</b> set <code>ServerUrl</code> to the address above and paste the token into <code>Token</code>. Leave <code>AllowRealAccount = false</code>.</li>
+        <li>Click OK and make sure the <b>Algo Trading</b> button in the toolbar is green.</li>
+        <li>Wait for “Robot status” on this page to show <b>online</b>. Then press <b>Turn auto-trading ON</b>.</li>
+        <li>MT5 must keep running for the robot to work: a Windows VPS, or Wine on your Linux server. See <code>DEPLOY.md</code> in the zip.</li>
+      </ol>
+    </div>
+    <div class="card lesson-body">
+      <h3>What the robot does</h3>
+      <ul style="font-size:14px;padding-left:18px">
+        <li>Only takes a signal when this site says <b>BUY NOW</b> or <b>SELL NOW</b> and your daily rules allow it (max 2 or 3 trades a day, stop after 2 losses, 1 trade at a time).</li>
+        <li>Sizes the lot from your real MT5 balance and the risk % of your mode (1%, or 3–5% aggressive, 2% when the brake is on). If even the minimum lot is too risky, it skips the trade.</li>
+        <li>Puts the stop loss and take profit on the broker with the order, so they work even if this website goes down.</li>
+        <li>Skips the trade if the spread is too wide or the price has moved away (no chasing).</li>
+        <li>Never adds to a position, never averages down, never removes a stop.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt;
+  let st = null;
+  const ago = (t) => { const s = Math.floor(Date.now() / 1000) - t; return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
+  function render(d) {
+    st = d;
+    const c = d.config, r = d.robot;
+    $('enableBtn').textContent = c.enabled ? '⏸ Turn auto-trading OFF' : '▶ Turn auto-trading ON';
+    $('enableBtn').className = c.enabled ? 'btn ghost' : 'btn';
+    $('enableTxt').innerHTML = c.enabled ? '<b class="win">Auto-trading is ON.</b> The robot takes new signals.' : '<b class="loss">Auto-trading is OFF.</b> No new trades (open trades are still managed).';
+    document.querySelectorAll('[data-m]').forEach((x) => { x.checked = !!c.manage[x.dataset.m]; });
+    $('liveBox').innerHTML = c.allowLive
+      ? `<p class="loss" style="margin:0 0 6px"><b>Real-money accounts are ALLOWED.</b> The robot can trade real money if its own AllowRealAccount input is also true.</p><button class="btn ghost sm" id="liveOff">Block real-money accounts again</button>`
+      : `<p style="margin:0 0 6px;font-size:13px">Blocked (recommended). To allow, type <code>REAL MONEY</code> and press the button. Do this only after weeks of demo results you are happy with.</p>
+         <input id="liveConfirm" placeholder="REAL MONEY" style="width:140px"> <button class="btn ghost sm" id="liveOn">Allow real-money accounts</button>`;
+    $('tokenInfo').innerHTML = c.hasToken ? `Active token: <code>${c.tokenHint}</code><br><small class="muted">created ${Coach.catTime(c.tokenCreatedAt)}</small>` : '<span class="loss">No token yet.</span> Create one, then paste it into the robot.';
+    if (!r) $('robot').innerHTML = '<p class="muted">The robot has not connected yet. Follow the setup steps on the right.</p>';
+    else {
+      const real = r.tradeMode === 'real';
+      $('robot').innerHTML = `
+        <div class="stats">
+          <div class="stat"><b class="${d.online ? 'win' : 'loss'}">${d.online ? 'online' : 'offline'}</b><span>last check ${ago(r.at)}</span></div>
+          <div class="stat"><b class="${real ? 'loss' : 'win'}">${real ? 'REAL' : r.tradeMode.toUpperCase()}</b><span>${r.company} · ${r.server}</span></div>
+          <div class="stat"><b>${fmt(r.balance)} ${r.currency}</b><span>balance (equity ${fmt(r.equity)})</span></div>
+          <div class="stat"><b>${r.symbol}</b><span>login ${r.login} · robot v${r.version}</span></div>
+        </div>
+        ${(() => { const v = parseFloat(r.version || '0'); const m = d.marks;
+          if (v < 1.2) return `<p class="muted">Chart marks: your robot is v${r.version}. Install the new GoldCoachEA.mq5 (download above), press F7 in MetaEditor, and the strategy marks appear on the MT5 chart.</p>`;
+          if (!m) return '<p class="loss">Chart marks: the robot has not asked for marks yet. Check the robot input <b>DrawMarks = true</b>, that the chart is the gold symbol, and the Experts tab in MT5 for “GoldCoach marks” messages.</p>';
+          return `<p class="win">Chart marks: last sent ${ago(m.at)} for ${m.tf} (${m.objects} marks from ${m.bars} candles).</p>`; })()}
+        ${r.algo === false ? '<p class="loss"><b>Algo Trading is OFF in MT5.</b> Press the Algo Trading button in the MT5 toolbar so it turns green.</p>' : ''}
+        ${r.connected === false ? '<p class="loss"><b>MT5 is not connected to Exness.</b> Check its internet connection and login.</p>' : ''}
+        ${real && !c.allowLive ? '<p class="loss">This is a real-money account and real accounts are blocked, so the robot will not open trades. Use an Exness demo account.</p>' : ''}
+        <h4 style="margin:12px 0 4px">Robot positions on MT5</h4>
+        ${r.positions.length ? `<table class="trades"><thead><tr><th>Ticket</th><th>Type</th><th>Volume</th><th>Open</th><th>SL</th><th>TP</th><th>Profit</th></tr></thead><tbody>${r.positions.map((p) => `<tr><td>${p.ticket}</td><td class="${p.type === 'BUY' ? 'win' : 'loss'}">${p.type}</td><td>${p.volume}</td><td>${fmt(p.open)}</td><td>${fmt(p.sl)}</td><td>${fmt(p.tp)}</td><td class="${p.profit >= 0 ? 'win' : 'loss'}">${fmt(p.profit)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None open.</p>'}`;
+    }
+    $('events').innerHTML = d.events.map((e) => `<tr><td class="muted" style="white-space:nowrap">${Coach.catTime(e.at)}</td><td class="${e.level === 'error' ? 'loss' : e.level === 'warn' ? 'loss' : ''}">${e.level === 'trade' ? '🤖 ' : ''}${e.text}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>';
+  }
+  const load = async () => render(await Coach.api('/api/autotrade'));
+  const save = async (body, msg) => { try { await Coach.api('/api/autotrade', { method: 'POST', body }); if (msg) Coach.toast(msg); load(); } catch (e) { Coach.toast(e.message); } };
+  $('enableBtn').onclick = () => {
+    if (!st.config.hasToken) return Coach.toast('Create a token and connect the robot first.');
+    save({ enabled: !st.config.enabled }, st.config.enabled ? 'Auto-trading OFF. The robot will not open new trades.' : 'Auto-trading ON. The robot takes the next valid signal.');
+  };
+  document.addEventListener('change', (e) => { const k = e.target.dataset && e.target.dataset.m; if (k) save({ manage: { [k]: e.target.checked } }); });
+  document.addEventListener('click', (e) => {
+    if (e.target.id === 'liveOn') save({ allowLive: true, confirm: $('liveConfirm').value.trim() }, 'Real-money accounts allowed. Be careful.');
+    if (e.target.id === 'liveOff') save({ allowLive: false }, 'Real-money accounts blocked.');
+  });
+  $('genToken').onclick = async () => {
+    const t = await Coach.api('/api/autotrade/token', { method: 'POST' });
+    $('tokenNew').style.display = '';
+    $('tokenNew').innerHTML = `Copy this now. It will not be shown again:<br><b id="tokVal" style="word-break:break-all;user-select:all">${t.token}</b><br><button class="btn ghost sm" id="copyTok" style="margin-top:6px">Copy</button>`;
+    $('copyTok').onclick = () => navigator.clipboard.writeText(t.token).then(() => Coach.toast('Token copied.'));
+    load();
+  };
+  $('revokeToken').onclick = async () => { await Coach.api('/api/autotrade/token', { method: 'DELETE' }); $('tokenNew').style.display = 'none'; Coach.toast('Token revoked. The robot can no longer connect, and auto-trading is OFF.'); load(); };
+  $('closeAll').onclick = async () => { await Coach.api('/api/autotrade/close-all', { method: 'POST' }); await save({ enabled: false }); Coach.toast('Close-all sent. Auto-trading is OFF.'); };
+  load();
+  setInterval(() => load().catch(() => {}), 5000);
+})();
+</script>

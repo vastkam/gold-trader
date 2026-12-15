@@ -1,0 +1,16 @@
+<div class="narrator" id="narrator">
+  <div class="n-controls">
+    <button class="btn" data-n="play">▶ Teach me (voice)</button>
+    <button class="btn ghost sm" data-n="prev" title="Previous step">⏮</button>
+    <button class="btn ghost sm" data-n="next" title="Next step">⏭</button>
+    <button class="btn ghost sm" data-n="restart" title="Start again">↺</button>
+    <span class="n-count muted" data-n="count"></span>
+    <span style="margin-left:auto"></span>
+    <label class="chip">Speed
+      <select data-n="rate"><option value="0.8">Slow</option><option value="0.95">Normal</option><option value="1.1">Fast</option></select></label>
+    <label class="chip">Voice <select data-n="voice" style="max-width:190px"></select></label>
+    <label class="chip"><input type="checkbox" data-n="mute">Captions only</label>
+  </div>
+  <div class="n-progress"><div data-n="bar"></div></div>
+  <div class="n-caption"><span class="n-mic">🎙</span><span data-n="caption"><%= typeof intro !== 'undefined' ? intro : 'Press “Teach me” and I will explain this step by step on the live chart.' %></span></div>
+</div>

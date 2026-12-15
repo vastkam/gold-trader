@@ -1,0 +1,167 @@
+<h1>Daily market briefing</h1>
+<p class="sub">Every weekday before London opens (and again before New York, if you want) the coach reads gold the same way every time: the trend and structure on every timeframe from 5-minute to weekly (with a star on the ones your strategy uses), the likely side for today, the zones where a setup would trigger, and what would prove the idea wrong. Later the same day it grades its own briefing against what really happened.</p>
+<div class="banner" style="border-radius:10px;margin-bottom:14px;border:1px solid #3d3220">
+  A briefing is a <b>plan, not a prediction</b>. “High confidence” means the charts agree with each other, not that price must go that way. You still only trade when the full checklist passes at the zone, with your stop on the broker.
+</div>
+<div class="grid">
+  <section>
+    <div class="card" id="latestCard">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h3 style="margin:0" id="bTitle">Latest briefing</h3>
+        <div style="display:flex;gap:8px"><button class="btn ghost sm" id="listen">🔊 Listen</button><button class="btn ghost sm" id="stop">■</button></div>
+      </div>
+      <div id="latest" class="muted">Loading…</div>
+    </div>
+    <div class="card">
+      <h3>On the chart (H1)</h3>
+      <div id="bChart" style="height:360px"></div>
+      <div class="legend"><span><i style="background:#26a69a"></i>zone to watch</span><span><i style="background:#ef5350"></i>invalidation</span><span><i style="background:#5b9cff"></i>support / resistance</span><span><i style="background:#b48cff"></i>Asian range</span><span><i style="background:#e2b54a"></i>briefing time</span></div>
+    </div>
+    <div class="card">
+      <h3>History and grades</h3>
+      <div class="stats" id="bStats"></div>
+      <div style="overflow-x:auto"><table class="trades" id="hist"><thead><tr><th>Day</th><th>Briefing</th><th>Price</th><th>Result</th><th>What happened</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>Schedule</h3>
+      <label class="chip"><input type="checkbox" id="cOn"> Morning briefing (weekdays)</label>
+      <div style="margin:8px 0"><label class="f">Time (Zambia, CAT)<input id="cTime" type="time"></label></div>
+      <label class="chip"><input type="checkbox" id="cNy"> New York update</label>
+      <div style="margin:8px 0"><label class="f">Time (CAT)<input id="cNyTime" type="time"></label></div>
+      <label class="chip"><input type="checkbox" id="cTg"> Send to Telegram</label>
+      <label class="chip"><input type="checkbox" id="cVoice"> Read it out loud in this browser</label>
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="cSave">Save</button></div>
+      <p class="muted" style="font-size:12px">London opens about 10:00 CAT, New York about 15:00 CAT. No briefings on Saturday and Sunday.</p>
+    </div>
+    <div class="card">
+      <h3>Try it</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn ghost sm" id="nowL">Make a briefing now</button>
+        <button class="btn ghost sm" id="back">Fill in the last 10 weekdays</button>
+      </div>
+      <p class="muted" style="font-size:12px">“Fill in” writes the briefing the coach would have given at your morning time on each past weekday, using only the candles known then, and grades it. Good for learning straight away.</p>
+    </div>
+    <div class="card lesson-body">
+      <h3>How grades work</h3>
+      <ul style="font-size:14px;padding-left:18px">
+        <li><b class="win">Right</b>: by 23:00 CAT gold moved at least ¼ of a normal day's range the expected way, without breaking the invalidation level. For “stay out” days: the day was choppy.</li>
+        <li><b class="loss">Wrong</b>: it moved ¼ day-range against the bias, or closed beyond the invalidation level.</li>
+        <li><b>Flat</b>: no real move. <b>Missed</b>: we stayed out and gold moved anyway (still the right decision by the rules).</li>
+        <li>A good bias is right maybe 55–65% of the time. Your edge comes from waiting for the zone, small losses and 1:2 targets, not from being right every day.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt;
+  let data = null, latest = null;
+  const BIAS = { BUY: '<span class="tag up">BUY bias</span>', SELL: '<span class="tag down">SELL bias</span>', STAY_OUT: '<span class="tag side">STAY OUT</span>' };
+  const RES = { right: '<b class="win">Right</b>', wrong: '<b class="loss">Wrong</b>', flat: '<b>Flat</b>', missed: '<b class="muted">Missed move</b>' };
+  const word = (d) => ({ up: 'Up', down: 'Down', sideways: 'Sideways' }[d] || d);
+  const chart = LightweightCharts.createChart($('bChart'), { autoSize: true, layout: { background: { color: '#12151b' }, textColor: '#aab2c0' }, grid: { vertLines: { color: '#1c2029' }, horzLines: { color: '#1c2029' } }, timeScale: { timeVisible: true }, rightPriceScale: { borderColor: '#2a2f3a' } });
+  const candles = chart.addSeries(LightweightCharts.CandlestickSeries, { upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
+  let lines = [];
+
+  // Every timeframe from M5 to W1. Rows your strategy uses are highlighted with a star and what each one is for.
+  const dirCell = (x) => x ? `<b class="${x === 'up' ? 'win' : x === 'down' ? 'loss' : ''}">${word(x)}</b>` : '<span class="muted">—</span>';
+  function tfTable(d) {
+    const t = d.trends;
+    if (!d.timeframes) { // briefings made before this update only have D1, H4 and H1
+      const tr = (name, x) => `<tr><td>${name}</td><td>${dirCell(x.dir)}</td><td>${x.structure}</td><td>${x.bos ? `broke ${x.bos.dir} through ${fmt(x.bos.level)}` : '—'}</td></tr>`;
+      return `<table class="trades" style="margin:8px 0"><thead><tr><th>Timeframe</th><th>Trend</th><th>Structure</th><th>Last break</th></tr></thead><tbody>${tr('Daily', t.d1)}${tr('4-hour', t.h4)}${tr('1-hour', t.h1)}</tbody></table>`;
+    }
+    const nci = d.timeframes.some((r) => 'nci' in r);
+    const rows = d.timeframes.slice().reverse().map((r) => `<tr class="${r.follow ? 'tf-follow' : 'tf-bg'}">
+      <td style="white-space:nowrap">${r.follow ? '⭐ ' : ''}<b>${r.label}</b> <small class="muted">${r.name}</small></td>
+      ${nci ? `<td>${r.dir ? dirCell(r.nci) : dirCell(null)}</td>` : ''}
+      <td>${r.dir ? dirCell(r.dir) : `<small class="muted">${r.note || '—'}</small>`}</td>
+      <td>${r.structure || '—'}</td>
+      <td>${r.bos ? `broke ${r.bos.dir} through ${fmt(r.bos.level)}` : '—'}</td>
+      <td>${r.follow ? `<b>Follow</b> · <small>${r.role}</small>` : '<small class="muted">background only</small>'}</td></tr>`).join('');
+    return `<h4 style="margin:10px 0 4px">Trend on every timeframe</h4>
+      ${d.followText ? `<div class="tf-follow-note">⭐ ${d.followText}</div>` : ''}
+      <div style="overflow-x:auto"><table class="trades tf-table" style="margin:8px 0"><thead><tr><th>Timeframe</th>${nci ? '<th>NCI trend</th>' : ''}<th>Trend</th><th>Structure</th><th>Last break</th><th>For your strategy</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted" style="font-size:12px;margin-top:0">⭐ = the timeframes your strategy (${d.strategy.name}) uses. Change strategy on the Strategy Lab page and the stars move with it. Lower timeframes flip often; do not trade against the starred ones because of them.${nci ? ' <b>NCI trend</b> is your coach\'s key-level trend (what the NCI rules use); <b>Trend</b> is the general EMA + swings read.' : ''}</p>`;
+  }
+
+  function render(b) {
+    latest = b;
+    if (!b) { $('latest').innerHTML = '<p>No briefing yet. Press “Make a briefing now” or “Fill in the last 10 weekdays”.</p>'; return; }
+    const d = b.data, t = d.trends;
+    $('bTitle').innerHTML = `${b.kind === 'newyork' ? 'New York update' : 'Morning briefing'} · ${b.day} ${Coach.catTime(b.at).slice(-5)} CAT ${b.backfill ? '<small class="muted">(filled in afterwards)</small>' : ''}`;
+    const tr = (name, x) => `<tr><td>${name}</td><td class="${x.dir === 'up' ? 'win' : x.dir === 'down' ? 'loss' : ''}"><b>${word(x.dir)}</b></td><td>${x.structure}</td><td>${x.bos ? `broke ${x.bos.dir} through ${fmt(x.bos.level)}` : '—'}</td></tr>`;
+    $('latest').innerHTML = `
+      <p style="font-size:20px;margin:8px 0">${BIAS[d.bias]} <b>${d.headline}</b></p>
+      <p class="muted" style="margin-top:0">Gold ${fmt(d.price)} · normal daily range ≈ $${fmt(d.atrD)} · hourly ATR $${fmt(d.atrH1)} · strategy: ${d.strategy.name}${d.demo ? ' · <b class="loss">DEMO DATA</b>' : ''}</p>
+      ${b.grade ? `<div class="formula" style="white-space:normal">Graded: ${RES[b.grade.result]} · gold ${b.grade.move >= 0 ? '+' : ''}${fmt(b.grade.move)} by ${Coach.catTime(b.grade.until).slice(-5)} CAT${b.grade.setup ? ` · a valid setup appeared at ${Coach.catTime(b.grade.setup.time).slice(-5)} (${fmt(b.grade.setup.entry)})` : ''}<br>${b.grade.lesson}</div>` : ''}
+      ${tfTable(d)}
+      <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div><h4 style="margin:6px 0">Why</h4><ul class="checks">${d.reasons.map((r) => `<li class="pass"><span class="ic">✓</span><div>${r}</div></li>`).join('') || '<li class="muted">—</li>'}</ul></div>
+        <div><h4 style="margin:6px 0">Against / careful</h4><ul class="checks">${d.against.map((r) => `<li class="fail"><span class="ic">!</span><div>${r}</div></li>`).join('') || '<li class="muted">Nothing major.</li>'}</ul></div>
+      </div>
+      <h4 style="margin:10px 0 4px">The plan</h4>
+      <p>${d.scenario}</p>
+      ${d.trigger ? `<div class="stats"><div class="stat"><b>${fmt(d.trigger.zoneLow)}–${fmt(d.trigger.zoneHigh)}</b><span>zone (${d.trigger.reasons.join(', ')})</span></div><div class="stat"><b>${fmt(d.trigger.entry)}</b><span>${d.bias} around</span></div><div class="stat"><b class="loss">${fmt(d.trigger.stop)}</b><span>stop ≈</span></div><div class="stat"><b class="win">${fmt(d.trigger.target)}</b><span>target ≈</span></div></div><p class="muted" style="font-size:13px">Only if an H1 candle (M15 in aggressive mode) closes ${d.bias === 'BUY' ? 'bullish' : 'bearish'} in the zone and every rule passes. The Signals page tells you when.</p>` : ''}
+      ${d.invalText ? `<p><b class="loss">Wrong if:</b> ${d.invalText}</p>` : ''}
+      ${d.nci ? `<p><b>NCI market structure (your coach):</b> ${d.nci.text}</p>` : ''}
+      <p><b>Key levels:</b> support ${d.supports.map((l) => fmt(l.price)).join(', ') || '—'} · resistance ${d.resistances.map((l) => fmt(l.price)).join(', ') || '—'}</p>
+      <p><b>Asian range:</b> ${d.asian ? `${fmt(d.asian.low)}–${fmt(d.asian.high)} ($${fmt(d.asian.size)}, ${Math.round(d.asian.vsAtr * 100)}% of a normal day)` : 'not formed yet'}${d.london ? ` · <b>London range:</b> ${fmt(d.london.low)}–${fmt(d.london.high)}` : ''}</p>
+      <p><b>News today:</b> ${d.news.length ? d.news.map((e) => `<span class="loss">${e.currency} ${e.title} ${e.cat} CAT</span>`).join(' · ') : d.newsAvailable ? 'no high-impact USD news' : 'calendar not available, check forexfactory.com'}</p>
+      <p><b>Setup today?</b> ${d.setupText}</p>`;
+    drawChart(b);
+  }
+
+  async function drawChart(b) {
+    const d = b.data;
+    const c = await Coach.api('/api/candles/1h');
+    const bars = c.candles.filter((x) => x.time <= (b.grade ? b.grade.until : Date.now() / 1000) && x.time >= b.at - 5 * 86400);
+    candles.setData(bars.map((x) => ({ ...x, time: x.time + 7200 })));
+    lines.forEach((l) => candles.removePriceLine(l)); lines = [];
+    const add = (price, color, title, style = 0) => price && lines.push(candles.createPriceLine({ price, color, lineWidth: 2, lineStyle: style, axisLabelVisible: true, title }));
+    if (d.trigger) { add(d.trigger.zoneHigh, '#26a69a', 'zone'); add(d.trigger.zoneLow, '#26a69a', 'zone'); }
+    add(d.invalidation, '#ef5350', 'invalid', 2);
+    d.supports.forEach((l) => add(l.price, '#5b9cff', 'S', 1)); d.resistances.forEach((l) => add(l.price, '#5b9cff', 'R', 1));
+    if (d.asian) { add(d.asian.high, '#b48cff', 'Asia H', 3); add(d.asian.low, '#b48cff', 'Asia L', 3); }
+    LightweightCharts.createSeriesMarkers(candles, [{ time: Math.floor(b.at / 3600) * 3600 - 3600 + 7200, position: 'aboveBar', color: '#e2b54a', shape: 'arrowDown', text: 'briefing' }].filter((m) => bars.some((x) => x.time + 7200 === m.time)));
+    chart.timeScale().fitContent();
+  }
+
+  function renderList(d) {
+    data = d;
+    const s = d.stats;
+    $('bStats').innerHTML = `<div class="stat"><b>${s.graded}</b><span>graded morning briefings</span></div><div class="stat"><b class="win">${s.right}</b><span>right</span></div><div class="stat"><b class="loss">${s.wrong}</b><span>wrong</span></div><div class="stat"><b>${s.flat + s.missed}</b><span>flat / missed</span></div><div class="stat"><b>${s.directionalRightPct === null ? '—' : s.directionalRightPct + '%'}</b><span>BUY/SELL days right</span></div><div class="stat"><b>${s.setups}</b><span>days with a valid setup</span></div>`;
+    $('hist').querySelector('tbody').innerHTML = d.briefings.map((b) => `<tr data-id="${b._id}" style="cursor:pointer">
+      <td style="white-space:nowrap">${b.day}<br><small class="muted">${b.kind === 'newyork' ? 'NY' : 'AM'} ${Coach.catTime(b.at).slice(-5)}</small></td>
+      <td>${BIAS[b.bias]}<br><small class="muted">${b.data.confidence !== 'none' ? b.data.confidence + ' confidence' : ''}</small></td>
+      <td>${fmt(b.data.price)}</td>
+      <td>${b.grade ? RES[b.grade.result] + `<br><small class="muted">${b.grade.move >= 0 ? '+' : ''}${fmt(b.grade.move)}</small>` : '<span class="muted">later today</span>'}</td>
+      <td><small>${b.grade ? b.grade.lesson : b.data.setupText}</small></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No briefings yet.</td></tr>';
+    const c = d.config;
+    $('cOn').checked = c.on; $('cTime').value = c.time; $('cNy').checked = c.nyOn; $('cNyTime').value = c.nyTime; $('cTg').checked = c.telegram;
+    $('cVoice').checked = localStorage.getItem('briefingVoice') !== 'off';
+  }
+  $('hist').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; const b = data.briefings.find((x) => String(x._id) === tr.dataset.id); render(b); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  async function load() { const d = await Coach.api('/api/briefings'); renderList(d); if (!latest || latest._id === (d.briefings[0] || {})._id || !latest._id) render(d.briefings[0] || null); }
+  $('listen').onclick = () => {
+    if (!latest || !window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(latest.data.voice);
+    const v = speechSynthesis.getVoices().find((x) => x.name === localStorage.getItem('voiceName')) || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  };
+  $('stop').onclick = () => window.speechSynthesis && speechSynthesis.cancel();
+  $('cSave').onclick = async () => {
+    localStorage.setItem('briefingVoice', $('cVoice').checked ? 'on' : 'off');
+    await Coach.api('/api/briefings/config', { method: 'POST', body: { on: $('cOn').checked, time: $('cTime').value, nyOn: $('cNy').checked, nyTime: $('cNyTime').value, telegram: $('cTg').checked } });
+    Coach.toast('Briefing schedule saved.'); load();
+  };
+  $('nowL').onclick = async () => { try { const b = await Coach.api('/api/briefings/now', { method: 'POST', body: { kind: 'london', deliver: false } }); latest = null; await load(); render(b); } catch (e) { Coach.toast(e.message); } };
+  $('back').onclick = async () => { $('back').disabled = true; $('back').textContent = 'Working…'; const r = await Coach.api('/api/briefings/backfill', { method: 'POST', body: { days: 10 } }); Coach.toast(`Added ${r.made} past briefings and graded them.`); $('back').disabled = false; $('back').textContent = 'Fill in the last 10 weekdays'; load(); };
+  Coach.socket.on('briefing', () => { latest = null; load(); });
+  load().catch((e) => { $('latest').textContent = e.message; });
+})();
+</script>

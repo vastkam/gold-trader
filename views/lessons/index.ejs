@@ -1,0 +1,18 @@
+<h1>The Gold Coach course</h1>
+<p class="sub">43 short lessons in 9 modules (modules 7 and 8 are your coach’s full NCI course, module 9 is the BraveFx Academy course). Each one has a simple summary, a live chart, real examples from past gold prices (days, weeks and a month ago), a voice teacher, and a quick quiz. Do them in order: together they build the one strategy you will use every day.</p>
+<div class="progress"><div style="width:<%= Math.round(done.size / lessons.length * 100) %>%"></div></div>
+<p class="muted" style="margin-top:-10px"><%= done.size %> of <%= lessons.length %> lessons complete · <a href="/practice">Practice on real history →</a></p>
+<% const modules = [...new Set(lessons.map(function (l) { return l.module; }))]; %>
+<% modules.forEach(function (m, mi) { %>
+  <h2 style="margin-top:22px">Module <%= mi + 1 %> · <%= m %></h2>
+  <div class="lesson-list">
+    <% lessons.filter(function (l) { return l.module === m; }).forEach(function (l) { %>
+      <a class="card" href="/lessons/<%= l.id %>" style="color:inherit;text-decoration:none">
+        <span class="num">LESSON <%= l.id %><% if (l.examples) { %> · 📈 real examples<% } %></span>
+        <b><%= l.title %></b>
+        <span class="muted" style="font-size:13px"><%= l.simple %></span>
+        <% if (done.has(l.id)) { %><span class="done-badge">✓ Completed</span><% } %>
+      </a>
+    <% }) %>
+  </div>
+<% }) %>

@@ -1,0 +1,29 @@
+<div class="page-head"><div><h1>Account</h1><p class="sub">Your website login. Your MT5 password is never stored here: the robot logs in inside MT5 on your own computer or VPS.</p></div></div>
+<div class="grid" style="grid-template-columns:minmax(0,560px) minmax(0,1fr)">
+  <div class="card">
+    <h3>Change password</h3>
+    <label class="field"><span>Current password</span><input type="password" id="pwOld" autocomplete="current-password"></label>
+    <label class="field"><span>New password (at least 10 characters)</span><input type="password" id="pwNew" autocomplete="new-password" minlength="10"></label>
+    <label class="field"><span>Repeat new password</span><input type="password" id="pwNew2" autocomplete="new-password"></label>
+    <button class="btn" id="pwGo">Change password</button>
+    <p class="muted small" id="pwMsg"></p>
+  </div>
+  <div class="card">
+    <h3>Sessions</h3>
+    <p>Logged in as <b><%= user ? user.username : '' %></b>.</p>
+    <p class="muted small">If you logged in on a computer that is not yours, log out everywhere. Every device will need the password again.</p>
+    <button class="btn ghost" id="outAll">Log out on all devices</button>
+    <a class="btn ghost" href="/logout" style="margin-left:6px">Log out</a>
+  </div>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  $('pwGo').addEventListener('click', async () => {
+    if ($('pwNew').value !== $('pwNew2').value) { $('pwMsg').textContent = 'The new passwords do not match.'; return; }
+    try { await Coach.api('/api/me/password', { method: 'POST', body: { current: $('pwOld').value, password: $('pwNew').value } }); location.href = '/login?changed=1'; }
+    catch (e) { $('pwMsg').textContent = e.message; }
+  });
+  $('outAll').addEventListener('click', async () => { await Coach.api('/api/me/logout-all', { method: 'POST' }); location.href = '/login?out=1'; });
+})();
+</script>

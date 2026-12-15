@@ -1,0 +1,94 @@
+<h1>Trade journal and progress</h1>
+<p class="sub">Write every trade here before you place it. Your stats show whether the strategy is working <i>for you</i>: you want a positive expectancy over at least 30 trades before risking more.</p>
+<div class="stats" id="stats"></div>
+<div class="grid">
+  <section>
+    <div class="card">
+      <h3>Equity curve (cumulative R)</h3>
+      <div id="eq" style="height:220px"></div>
+    </div>
+    <div class="card">
+      <h3>Trades</h3>
+      <table class="trades"><thead><tr><th>Date (CAT)</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Lots</th><th>Exit</th><th>Result</th><th>Rules</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>New trade</h3>
+      <form id="tform">
+        <div class="row">
+          <label class="f">Side<select name="direction"><option>BUY</option><option>SELL</option></select></label>
+          <label class="f">Timeframe<select name="timeframe"><option value="1h">H1</option><option value="15min">M15</option><option value="4h">H4</option></select></label>
+        </div>
+        <div class="row">
+          <label class="f">Entry<input name="entry" type="number" step="0.01" required></label>
+          <label class="f">Stop<input name="stop" type="number" step="0.01" required></label>
+          <label class="f">Target<input name="target" type="number" step="0.01" required></label>
+        </div>
+        <div class="row">
+          <label class="f">Lots<input name="lots" type="number" step="0.01" value="0.01"></label>
+          <label class="f">Exit (if closed)<input name="exit" type="number" step="0.01"></label>
+        </div>
+        <label class="f">Rules followed</label>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+          <% [['session','Session'],['htf','D1+H4 agree'],['structure','H1 structure'],['zone','2+ confluences'],['trigger','Trigger candle'],['rr','RR ≥ 2'],['size','1% risk']].forEach(function (r) { %>
+            <label class="chip"><input type="checkbox" name="rulesFollowed" value="<%= r[0] %>"><%= r[1] %></label>
+          <% }) %>
+        </div>
+        <div class="row">
+          <label class="f">How did you feel?<select name="emotion"><option>calm</option><option>confident</option><option>fearful</option><option>greedy</option><option>revenge</option><option>bored</option></select></label>
+          <label class="f">Account<select name="isPaper"><option value="true">Paper / demo</option><option value="false">Real money</option></select></label>
+        </div>
+        <label class="f">Notes<textarea name="notes" rows="3" placeholder="Why this trade? What did you see?"></textarea></label>
+        <button class="btn" type="submit">Save trade</button>
+      </form>
+    </div>
+    <div class="card">
+      <h3>How the stats are calculated</h3>
+      <div class="formula">Win rate = wins ÷ closed trades
+R multiple = P/L ÷ (|entry − stop| × oz per lot × lots)
+oz per lot: 100 on a Standard account, 1 on an Exness Cent account (XAUUSDc)
+Expectancy = average R per closed trade
+Profit factor = gross profit ÷ gross loss</div>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt;
+  const eq = LightweightCharts.createChart($('eq'), { autoSize: true, layout: { background: { color: '#12151b' }, textColor: '#aab2c0' }, grid: { vertLines: { color: '#1c2029' }, horzLines: { color: '#1c2029' } }, timeScale: { timeVisible: true } });
+  const eqLine = eq.addSeries(LightweightCharts.BaselineSeries, { baseValue: { type: 'price', price: 0 } });
+
+  async function refresh() {
+    const [trades, s] = await Promise.all([Coach.api('/api/journal'), Coach.api('/api/journal/stats')]);
+    $('stats').innerHTML = [
+      [s.closed + ' / ' + s.total, 'Closed / total trades'], [s.winRate + '%', 'Win rate'], [s.expectancy + 'R', 'Expectancy per trade'],
+      [s.profitFactor, 'Profit factor'], [(s.netPnl < 0 ? '−$' : '$') + fmt(Math.abs(s.netPnl)), 'Net P/L'], [s.avgRulesFollowed + ' / 7', 'Avg rules followed'],
+    ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+    const seen = new Set();
+    eqLine.setData(s.curve.map((p) => { let t = p.time; while (seen.has(t)) t += 1; seen.add(t); return { time: t, value: p.value }; }).sort((a, b) => a.time - b.time));
+    eq.timeScale().fitContent();
+    $('rows').innerHTML = trades.length ? trades.map((t) => `<tr>
+      <td>${Coach.catTime(new Date(t.openedAt).getTime() / 1000)}${t.isPaper ? ' <span class="muted">paper</span>' : ''}</td>
+      <td class="${t.direction === 'BUY' ? 'win' : 'loss'}">${t.direction}</td><td>${fmt(t.entry)}</td><td>${fmt(t.stop)}</td><td>${fmt(t.target)}</td><td>${t.lots}${t.contract === 1 ? ' <small class="muted">cent</small>' : ''}</td>
+      <td>${t.status === 'open' ? `<input style="width:90px" type="number" step="0.01" placeholder="close at" data-close="${t._id}">` : fmt(t.exit)}</td>
+      <td class="${t.status === 'win' ? 'win' : t.status === 'loss' ? 'loss' : 'muted'}">${t.status === 'open' ? 'open' : `${t.rMultiple > 0 ? '+' : ''}${t.rMultiple}R (${t.pnl < 0 ? '−' : '+'}$${fmt(Math.abs(t.pnl))})`}</td>
+      <td>${(t.rulesFollowed || []).length}/7</td>
+      <td><button class="btn danger" data-del="${t._id}">✕</button></td></tr>`).join('') : '<tr><td colspan="10" class="muted">No trades yet. Log your first paper trade from the form or from the live coach.</td></tr>';
+  }
+  $('tform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const body = Object.fromEntries(f.entries());
+    body.rulesFollowed = f.getAll('rulesFollowed');
+    try { await Coach.api('/api/journal', { method: 'POST', body }); e.target.reset(); Coach.toast('Trade saved.'); refresh(); } catch (err) { Coach.toast(err.message); }
+  });
+  $('rows').addEventListener('click', async (e) => {
+    if (e.target.dataset.del) { await Coach.api('/api/journal/' + e.target.dataset.del, { method: 'DELETE' }); refresh(); }
+  });
+  $('rows').addEventListener('change', async (e) => {
+    if (e.target.dataset.close) { await Coach.api('/api/journal/' + e.target.dataset.close, { method: 'PUT', body: { exit: e.target.value } }); Coach.toast('Trade closed.'); refresh(); }
+  });
+  refresh();
+})();
+</script>

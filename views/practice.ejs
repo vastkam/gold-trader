@@ -1,0 +1,126 @@
+<h1>Replay practice: trade real gold history</h1>
+<p class="sub">You see the chart up to a moment in the past. The future is hidden. Decide: buy, sell, or skip. Then watch what really happened, and compare with what the checklist said at that moment. This is the fastest way to train your eye without risking money.</p>
+<div class="stats" id="pstats"></div>
+<div class="grid">
+  <section>
+    <div class="card">
+      <div class="toolbar">
+        <div class="seg" id="modeSeg"><button data-mode="random" class="on">Random moments</button><button data-mode="setups">Real strategy setups</button></div>
+        <span class="chip" id="when">Loading…</span>
+        <label class="chip"><input type="checkbox" id="speak" checked>Voice feedback</label>
+      </div>
+      <div id="pchart" style="height:520px;border-radius:8px;overflow:hidden;border:1px solid var(--line)"></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">H1 candles. Green/red dashed lines are support/resistance known at that moment, yellow is the EMA 50. Stop = 1.5 × ATR, target = 2R.</p>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>Your decision</h3>
+      <p id="ask">What would you do at the close of the last candle?</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" data-choice="BUY" style="background:var(--up)">BUY</button>
+        <button class="btn" data-choice="SELL" style="background:var(--down);color:#fff">SELL</button>
+        <button class="btn ghost" data-choice="SKIP">SKIP (no trade)</button>
+      </div>
+      <div id="result" style="margin-top:12px"></div>
+      <button class="btn ghost" id="nextRound" style="margin-top:10px;display:none">Next round →</button>
+    </div>
+    <div class="card" id="coachCard" style="display:none">
+      <h3>What the checklist said at that moment</h3>
+      <div class="verdict no" id="pverdict"></div>
+      <ul class="checks" id="pchecks"></ul>
+    </div>
+    <div class="card">
+      <h3>How to practise</h3>
+      <ol style="padding-left:18px;margin:0">
+        <li>Check the trend: higher highs and lows? Price above the yellow EMA?</li>
+        <li>Is price at a level? Did the last candle show a signal?</li>
+        <li>Decide before you look at anything else. Skipping is a valid answer.</li>
+        <li>Aim to agree with the checklist at least 80% of the time.</li>
+      </ol>
+    </div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), fmt = Coach.fmt, CAT = 7200;
+  const LC = LightweightCharts;
+  const chart = LC.createChart($('pchart'), { autoSize: true, layout: { background: { color: '#12151b' }, textColor: '#aab2c0' }, grid: { vertLines: { color: '#1c2029' }, horzLines: { color: '#1c2029' } }, timeScale: { timeVisible: true, rightOffset: 30 } });
+  const series = chart.addSeries(LC.CandlestickSeries, { upColor: '#26a69a', downColor: '#ef5350', wickUpColor: '#26a69a', wickDownColor: '#ef5350', borderVisible: false });
+  const ema = chart.addSeries(LC.LineSeries, { color: '#e2b54a', lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+  const markers = LC.createSeriesMarkers(series, []);
+  let round = null, lines = [], mode = 'random', busy = false;
+  const t = (x) => x + CAT;
+
+  function say(text) {
+    if (!$('speak').checked || !window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.rate = 0.95;
+    const v = speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang)); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  }
+  async function stats() {
+    const s = await Coach.api('/api/practice/stats');
+    $('pstats').innerHTML = [[s.rounds, 'Rounds played'], [s.taken, 'Trades taken'], [s.wins + ' / ' + s.taken, 'Wins'], [(s.totalR > 0 ? '+' : '') + s.totalR + 'R', 'Your total result'], [s.agreeWithCoach + '%', 'Agreed with checklist']]
+      .map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  }
+  async function newRound() {
+    lines.forEach((l) => series.removePriceLine(l)); lines = [];
+    markers.setMarkers([]);
+    $('result').innerHTML = ''; $('coachCard').style.display = 'none'; $('nextRound').style.display = 'none';
+    document.querySelectorAll('[data-choice]').forEach((b) => (b.disabled = false));
+    round = await Coach.api('/api/practice/round?mode=' + mode);
+    series.setData(round.past.map((c) => ({ ...c, time: t(c.time) })));
+    ema.setData(round.ema50.map((p) => ({ time: t(p.time), value: p.value })));
+    round.levels.forEach((l) => lines.push(series.createPriceLine({ price: l.price, color: l.kind === 'support' ? '#26a69a' : '#ef5350', lineStyle: 2, lineWidth: 1, title: `${l.touches}x` })));
+    chart.timeScale().setVisibleLogicalRange({ from: round.past.length - 110, to: round.past.length + 30 });
+    $('when').textContent = `${Coach.catTime(round.barTime + 3600)} CAT · price ${fmt(round.past.at(-1).close)}${round.demo ? ' · demo data' : ''}`;
+    if (round.demo) Coach.showDemo('Demo practice data: add a TWELVE_DATA_API_KEY in .env to practise on real gold history.');
+  }
+  async function decide(choice) {
+    if (busy || !round) return; busy = true;
+    document.querySelectorAll('[data-choice]').forEach((b) => (b.disabled = true));
+    const plan = choice === 'SKIP' ? null : round.plans[choice];
+    if (plan) {
+      lines.push(series.createPriceLine({ price: plan.entry, color: '#ffffff', lineWidth: 1, title: choice }));
+      lines.push(series.createPriceLine({ price: plan.stop, color: '#ef5350', lineWidth: 2, title: 'Stop' }));
+      lines.push(series.createPriceLine({ price: plan.target, color: '#26a69a', lineWidth: 2, title: 'Target 2R' }));
+    }
+    // Reveal the future candle by candle.
+    const stopAt = plan && plan.exitTime ? round.future.findIndex((c) => c.time === plan.exitTime) + 6 : 24;
+    const show = round.future.slice(0, Math.max(12, Math.min(48, stopAt)));
+    for (const c of show) { series.update({ ...c, time: t(c.time) }); await new Promise((r) => setTimeout(r, 90)); }
+    const coach = round.coach;
+    let r = 0, html;
+    if (plan) {
+      r = plan.result === 'win' ? 2 : plan.result === 'loss' ? -1 : plan.r;
+      markers.setMarkers([{ time: t(plan.exitTime), position: plan.result === 'win' ? 'aboveBar' : 'belowBar', shape: 'circle', color: r > 0 ? '#26a69a' : '#ef5350', text: r > 0 ? `+${r}R` : `${r}R` }]);
+      html = `<div class="verdict ${r > 0 ? 'ok' : 'no'}">${choice}: ${plan.result === 'win' ? 'Target hit, +2R' : plan.result === 'loss' ? 'Stopped out, −1R' : `Closed after 2 days at ${r}R`}</div>`;
+    } else {
+      const best = ['BUY', 'SELL'].map((d) => round.plans[d]).find((p) => p.result === 'win');
+      html = `<div class="verdict no">You skipped. ${best ? `A ${best.direction.toLowerCase()} would have won this time.` : 'Neither a buy nor a sell would have reached 2R: skipping was right.'}</div>`;
+    }
+    const agree = coach.said === 'TRADE' ? choice !== 'SKIP' : choice === 'SKIP';
+    html += `<p>The checklist said <b>${coach.said === 'TRADE' ? `TRADE (${coach.plan.direction})` : 'SKIP'}</b> here. ${agree ? '✓ You agreed.' : '✗ You disagreed.'}</p>`;
+    $('result').innerHTML = html;
+    $('coachCard').style.display = '';
+    $('pverdict').textContent = coach.verdict.replace('VALID SETUP: all rules pass', 'VALID SETUP');
+    $('pchecks').innerHTML = coach.checks.map((k) => `<li class="${k.pass ? 'pass' : 'fail'}"><span class="ic">${k.pass ? '✓' : '✗'}</span><div>${k.label}<small>${k.detail}</small></div></li>`).join('');
+    const passed = coach.checks.filter((k) => k.pass).length;
+    say(`${plan ? (r > 0 ? `Nice. Your ${choice.toLowerCase()} reached the target.` : r < 0 ? `Your ${choice.toLowerCase()} was stopped out. That happens.` : 'The trade went nowhere.') : 'You skipped.'} The checklist passed ${passed} of ${coach.checks.length} rules, so it said ${coach.said === 'TRADE' ? 'trade' : 'skip'}. ${agree ? 'You agreed with it.' : 'You did not agree with it this time. Look at which rules failed.'}`);
+    await Coach.api('/api/practice/result', { method: 'POST', body: { barTime: round.barTime, choice, coachSaid: coach.said, r, result: plan ? plan.result : 'skip' } });
+    stats();
+    $('nextRound').style.display = '';
+    busy = false;
+  }
+  document.querySelectorAll('[data-choice]').forEach((b) => b.addEventListener('click', () => decide(b.dataset.choice)));
+  $('nextRound').addEventListener('click', newRound);
+  $('modeSeg').addEventListener('click', (e) => {
+    if (!e.target.dataset.mode) return;
+    mode = e.target.dataset.mode;
+    document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b === e.target));
+    newRound();
+  });
+  stats(); newRound().catch((e) => Coach.toast(e.message));
+})();
+</script>

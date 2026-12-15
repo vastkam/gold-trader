@@ -1,0 +1,92 @@
+<h1>NCI assignments: 20 cases on real gold charts</h1>
+<p class="sub">Like your coach’s 20 cases. Each chart is real past gold (the newest candles are hidden). Answer, and the NCI rules grade you and explain why. Pass mark: 16 / 20.</p>
+<div class="stats" id="cstats"></div>
+<div class="grid">
+  <section>
+    <div class="card">
+      <div class="toolbar"><span class="chip" id="cnum">Loading…</span><span class="chip" id="ctf"></span>
+</div>
+      <div id="cchart" style="height:520px;border-radius:8px;overflow:hidden;border:1px solid var(--line)"></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0" id="cnote">Times in Zambia time (CAT).</p>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>Question</h3>
+      <p id="cq"></p>
+      <div id="copts" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+      <div id="cres" style="margin-top:12px"></div>
+      <button class="btn" id="cnext" style="margin-top:10px;display:none">Next case →</button>
+    </div>
+    <div class="card"><h3>Your past scores</h3><div id="chist" class="muted">None yet.</div>
+      <button class="btn ghost sm" id="cnew" style="margin-top:8px">New set of 20 cases</button></div>
+  </aside>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const LC = window.LightweightCharts, CAT = 7200;
+  const chart = LC.createChart($('cchart'), { autoSize: true, layout: { background: { color: '#12151b' }, textColor: '#aab2c0' }, grid: { vertLines: { color: '#1c2029' }, horzLines: { color: '#1c2029' } }, timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 4 }, crosshair: { mode: 0 } });
+  const series = chart.addSeries(LC.CandlestickSeries, { upColor: '#26a69a', downColor: '#ef5350', wickUpColor: '#26a69a', wickDownColor: '#ef5350', borderVisible: false });
+  const box = chart.addSeries(LC.LineSeries, { color: '#e2b54a', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  const box2 = chart.addSeries(LC.LineSeries, { color: '#e2b54a', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  const markers = LC.createSeriesMarkers(series, []);
+  let lines = [], cases = [], at = 0, score = 0, answered = false;
+
+  function draw(c, reveal) {
+    lines.forEach((l) => series.removePriceLine(l)); lines = [];
+    series.setData(c.candles.map((b) => ({ ...b, time: b.time + CAT })));
+    (c.lines || []).forEach((l) => lines.push(series.createPriceLine({ price: l.price, color: l.label === 'line' ? '#b48cff' : '#7dd3fc', title: l.label === 'line' ? 'breakout line' : l.label, lineStyle: 0, lineWidth: 2 })));
+    box.setData([]); box2.setData([]);
+    if (c.box) {
+      const xs = c.candles.filter((b) => b.time >= c.box.from && b.time <= c.box.to);
+      const hi = Math.max(...xs.map((b) => b.high)), lo = Math.min(...xs.map((b) => b.low));
+      box.setData(xs.map((b) => ({ time: b.time + CAT, value: hi })));
+      box2.setData(xs.map((b) => ({ time: b.time + CAT, value: lo })));
+    }
+    const mk = [];
+    if (c.mark) mk.push({ time: c.mark.time + CAT, position: 'aboveBar', shape: 'arrowDown', color: '#e2b54a', text: '?' });
+    markers.setMarkers(mk.sort((a, b) => a.time - b.time));
+    chart.timeScale().fitContent();
+  }
+  function show() {
+    const c = cases[at]; answered = false;
+    $('cnum').textContent = `Case ${at + 1} of ${cases.length}`; $('ctf').textContent = c.tf;
+    $('cq').textContent = c.q; $('cres').innerHTML = ''; $('cnext').style.display = 'none';
+    $('copts').innerHTML = c.options.map((o) => `<button class="btn ghost" data-o="${o}">${o}</button>`).join('');
+    stats(); draw(c, false);
+  }
+  function stats() {
+    $('cstats').innerHTML = [[`${score} / ${at + (answered ? 1 : 0)}`, 'Correct so far'], [cases.length, 'Cases'], ['16 / 20', 'Pass mark']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  }
+  $('copts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-o]'); if (!b || answered) return;
+    answered = true; const c = cases[at]; const ok = b.dataset.o === c.answer; if (ok) score++;
+    document.querySelectorAll('#copts [data-o]').forEach((x) => { x.disabled = true; if (x.dataset.o === c.answer) x.style.borderColor = '#26a69a'; if (x === b && !ok) x.style.borderColor = '#ef5350'; });
+    $('cres').innerHTML = `<div class="verdict ${ok ? 'ok' : 'no'}">${ok ? '✓ Correct' : '✗ Not quite: the answer is ' + c.answer}</div><p style="font-size:14px">${c.explain}</p>`;
+    $('cnext').style.display = ''; $('cnext').textContent = at + 1 < cases.length ? 'Next case →' : 'See my score';
+    stats();
+  });
+  $('cnext').addEventListener('click', () => {
+    if (at + 1 < cases.length) { at++; show(); return; }
+    const hist = JSON.parse(localStorage.getItem('nciCases') || '[]'); hist.unshift({ at: Date.now(), score, total: cases.length }); localStorage.setItem('nciCases', JSON.stringify(hist.slice(0, 20)));
+    const pass = score >= Math.ceil(cases.length * 0.8);
+    $('cq').textContent = ''; $('copts').innerHTML = '';
+    $('cres').innerHTML = `<div class="verdict ${pass ? 'ok' : 'no'}">Your score: ${score} / ${cases.length}</div><p>${pass ? 'Pass. Keep doing a new set each week, and keep trading on demo until your journal also shows the rules working.' : 'Not yet. Review lessons 23 to 32 (candles, key levels, patterns, ranges) and try a new set.'}</p>`;
+    $('cnext').style.display = 'none'; history();
+  });
+  function history() {
+    const hist = JSON.parse(localStorage.getItem('nciCases') || '[]');
+    $('chist').innerHTML = hist.length ? hist.map((h) => `${new Date(h.at).toLocaleDateString()} · <b>${h.score}/${h.total}</b> ${h.score >= 16 ? '✓' : ''}`).join('<br>') : 'None yet.';
+  }
+  async function load() {
+    $('cnum').textContent = 'Loading…';
+    const r = await Coach.api('/api/nci/cases');
+    cases = r.cases; at = 0; score = 0;
+    $('cnote').textContent = `Times in Zambia time (CAT). Source: ${r.source}${r.demo ? ' (demo data: practise the reading, the prices are simulated)' : ''}.`;
+    show();
+  }
+  $('cnew').addEventListener('click', load);
+  history(); load().catch((e) => Coach.toast(e.message));
+})();
+</script>

@@ -1,0 +1,13 @@
+<form class="auth-card" method="post" action="/login" autocomplete="on">
+  <h1>Welcome back</h1>
+  <p class="muted">Log in to your Gold Coach.</p>
+  <% if (typeof notice !== 'undefined' && notice) { %><div class="alert ok"><%= notice %></div><% } %>
+  <% if (error) { %><div class="alert err" role="alert"><%= error %></div><% } %>
+  <input type="hidden" name="next" value="<%= next %>">
+  <label class="field"><span>Username</span><input name="username" autocomplete="username" required autofocus value="<%= values.username || '' %>"></label>
+  <label class="field"><span>Password</span>
+    <div class="pw"><input name="password" type="password" autocomplete="current-password" required><button type="button" class="pw-eye" aria-label="Show password" onclick="const i=this.previousElementSibling;i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'Show':'Hide'">Show</button></div></label>
+  <label class="check"><input type="checkbox" name="remember" value="1"> Keep me logged in for 30 days</label>
+  <button class="btn btn-lg block" type="submit">Log in</button>
+  <p class="muted small">Forgot your password? On the server run <code>npm run reset-password</code> (see the Guide).</p>
+</form>
